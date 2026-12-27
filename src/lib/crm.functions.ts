@@ -80,6 +80,18 @@ export const crmCreateContact = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => contactInput.parse(input))
   .handler(async ({ data, context }) => {
     const db = await getAdminDb(context as unknown as AuthContext);
+    const email = (data.email || "").trim().toLowerCase();
+    const phone = (data.phone || "").trim();
+    if (email) {
+      const { data: existingByEmail, error: emailError } = await db.from("crm_contacts").select("id").ilike("email", email).limit(1);
+      if (emailError) throw new Error("Nu am putut verifica dacă e-mailul există deja.");
+      if (existingByEmail?.length) throw new Error("Există deja un profil cu această adresă de e-mail. Caută persoana în registru pentru a evita duplicatele.");
+    }
+    if (phone) {
+      const { data: existingByPhone, error: phoneError } = await db.from("crm_contacts").select("id").eq("phone", phone).limit(1);
+      if (phoneError) throw new Error("Nu am putut verifica dacă numărul de telefon există deja.");
+      if (existingByPhone?.length) throw new Error("Există deja un profil cu acest număr de telefon. Verifică registrul înainte de a crea altul.");
+    }
     const { data: row,error } = await db.from("crm_contacts").insert({
       full_name:data.fullName,email:data.email || null,phone:data.phone || null,age:data.age ?? null,
       payment_certificate_series:data.paymentCertificateSeries || null,
