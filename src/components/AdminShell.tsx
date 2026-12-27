@@ -6,11 +6,12 @@ import type { ReactNode } from "react";
 import { getStudioBranding } from "@/lib/admin.functions";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Button } from "@/components/ui/button";
-import { LayoutDashboard, Images, Upload, LogOut, Package, Gauge, FileText, Camera, Users, Wallet, Inbox, Ticket } from "lucide-react";
+import { LayoutDashboard, Images, Upload, LogOut, Package, Gauge, FileText, Camera, Users, Wallet, Inbox, Ticket, Contact } from "lucide-react";
 
 const nav = [
   { to: "/admin", label: "Prezentare", icon: LayoutDashboard },
-  { to: "/admin/clients", label: "Clienți", icon: Images },
+  { to: "/admin/clients", label: "Galerii", icon: Images },
+  { to: "/admin/crm", label: "Relații clienți", icon: Contact },
   { to: "/admin/upload", label: "Încărcare", icon: Upload },
   { to: "/admin/portfolio", label: "Portofoliu", icon: Camera },
   { to: "/admin/partners", label: "Parteneri", icon: Users },
