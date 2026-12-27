@@ -1,0 +1,523 @@
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
+import { setAlbumPassword, setAlbumAccessCode } from "@/lib/admin.functions";
+import { AdminShell, PageTitle } from "@/components/AdminShell";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+
+export const Route = createFileRoute("/_authenticated/admin/albums/$albumId")({
+  head: () => ({
+    meta: [
+      { title: "Album — Foto-Video Studio" },
+      { name: "description", content: "Setările albumului, fotografiile și selecțiile clientului." },
+      { property: "og:title", content: "Album — Foto-Video Studio" },
+      { property: "og:description", content: "Setările albumului, fotografiile și selecțiile clientului." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+      { name: "robots", content: "noindex" },
+    ],
+  }),
+  component: AlbumDetail,
+});
+
+function AlbumDetail() {
+  const { albumId } = Route.useParams();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [password, setPassword] = useState("");
+  const [newAccessCode, setNewAccessCode] = useState<string | null>(null);
+  const [showSelectedOnly, setShowSelectedOnly] = useState(false);
+
+  const { data: album } = useQuery({
+    queryKey: ["admin", "album", albumId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("albums")
+        .select("id, title, description, slug, status, allow_downloads, password_hash, access_code_enabled, selection_enabled, selection_limit, physical_album_enabled, watermark_enabled, watermark_text, watermark_opacity, watermark_position, event_id, events(id, title)")
+        .eq("id", albumId)
+        .maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+  });
+
+  const { data: photos } = useQuery({
+    queryKey: ["admin", "album-media", albumId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("media")
+        .select("id, filename, thumbnail_file_path, sort_order")
+        .eq("album_id", albumId)
+        .order("sort_order", { ascending: true });
+      if (error) throw error;
+      const paths = (data ?? []).map((m) => m.thumbnail_file_path);
+      const urls: Record<string, string> = {};
+      if (paths.length) {
+        const { data: signed } = await supabase.storage.from("media").createSignedUrls(paths, 3600);
+        for (const s of signed ?? []) if (s.path && s.signedUrl) urls[s.path] = s.signedUrl;
+      }
+      const { data: favorites } = await supabase
+        .from("favorites")
+        .select("media_id")
+        .in("media_id", (data ?? []).map((m) => m.id));
+      const favoriteIds = new Set((favorites ?? []).map((f) => f.media_id));
+      return (data ?? []).map((m) => ({
+        ...m,
+        url: urls[m.thumbnail_file_path] ?? null,
+        favorite: favoriteIds.has(m.id),
+      }));
+    },
+  });
+
+
+  const { data: feedback } = useQuery({
+    queryKey: ["admin", "album-feedback", albumId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("album_feedback")
+        .select("id, rating, message, status, created_at, updated_at")
+        .eq("album_id", albumId)
+        .order("created_at", { ascending: false });
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+
+  const feedbackStatus = useMutation({
+    mutationFn: async ({ id, status }: { id: string; status: "new" | "read" | "archived" }) => {
+      const { error } = await supabase.from("album_feedback").update({ status }).eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["admin", "album-feedback", albumId] }),
+    onError: () => toast.error("Feedback-ul nu a putut fi actualizat."),
+  });
+
+  const update = useMutation({
+    mutationFn: async (patch: {
+      title?: string;
+      description?: string | null;
+      status?: string;
+      allow_downloads?: boolean;
+      watermark_enabled?: boolean;
+      watermark_text?: string;
+      watermark_opacity?: number;
+      watermark_position?: string;
+      selection_enabled?: boolean;
+      selection_limit?: number | null;
+      physical_album_enabled?: boolean;
+    }) => {
+      const { error } = await supabase.from("albums").update(patch).eq("id", albumId);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin", "album", albumId] });
+      toast.success("Album actualizat");
+    },
+    onError: () => toast.error("Albumul nu a putut fi actualizat"),
+  });
+
+  const accessCodeMutation = useMutation({
+    mutationFn: (enabled: boolean) => setAlbumAccessCode({ data: { albumId, enabled } }),
+    onSuccess: (result) => {
+      setNewAccessCode(result.code);
+      queryClient.invalidateQueries({ queryKey: ["admin", "album", albumId] });
+      toast.success(result.enabled ? "Codul de acces a fost generat. Copiază-l acum." : "Solicitarea codului de acces a fost dezactivată.");
+    },
+    onError: () => toast.error("Setarea codului de acces nu a putut fi actualizată."),
+  });
+
+  const savePassword = useMutation({
+    mutationFn: (value: string | null) =>
+      setAlbumPassword({ data: { albumId, password: value } }),
+    onSuccess: () => {
+      setPassword("");
+      queryClient.invalidateQueries({ queryKey: ["admin", "album", albumId] });
+      toast.success("Accesul la album a fost actualizat");
+    },
+    onError: () => toast.error("Parola trebuie să aibă cel puțin 4 caractere"),
+  });
+
+  const removePhoto = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.from("media").delete().eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin", "album-media", albumId] });
+      toast.success("Fotografia a fost eliminată");
+    },
+    onError: () => toast.error("Fotografia nu a putut fi eliminată"),
+  });
+
+  const removeAlbum = useMutation({
+    mutationFn: async () => {
+      const { error } = await supabase.from("albums").delete().eq("id", albumId);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast.success("Album șters");
+      if (album?.event_id) navigate({ to: "/admin/events/$eventId", params: { eventId: album.event_id } });
+      else navigate({ to: "/admin" });
+    },
+    onError: () => toast.error("Șterge mai întâi fotografiile acestuia"),
+  });
+
+  const visiblePhotos = showSelectedOnly ? (photos ?? []).filter((p) => p.favorite) : (photos ?? []);
+
+  return (
+    <AdminShell>
+      <PageTitle
+        title={album?.title ?? "Album"}
+        subtitle={(album?.events as { title: string } | null)?.title ?? ""}
+      />
+
+      <section className="overflow-hidden rounded-3xl border border-border/70 bg-card shadow-[0_18px_60px_-40px_hsl(var(--foreground)/0.25)]"><div className="border-b border-border/60 bg-muted/20 px-6 py-5"><p className="text-[10px] font-medium uppercase tracking-[0.24em] text-muted-foreground">Spațiul albumului</p><p className="mt-1 text-sm text-muted-foreground">Controlează livrarea, selecția, accesul și verificarea dintr-un singur loc.</p></div><div className="grid gap-6 p-6 sm:grid-cols-2">
+        <div className="space-y-2 sm:col-span-2">
+          <Label htmlFor="status">Starea albumului</Label>
+          <select
+            id="status"
+            value={album?.status ?? "draft"}
+            onChange={(e) => update.mutate({ status: e.target.value })}
+            className="flex h-10 w-full max-w-sm rounded-md border border-input bg-background px-3 py-2 text-sm"
+          >
+            <option value="draft">Ciornă</option>
+            <option value="proofing">Verificare</option>
+            <option value="approved">Aprobat</option>
+            <option value="delivered">Livrat</option>
+          </select>
+          <p className="text-xs text-muted-foreground">
+            Draft → Proofing → Approved → Delivered. You can change the status at any time.
+          </p>
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="title">Titlu</Label>
+          <Input
+            id="title"
+            key={album?.title}
+            defaultValue={album?.title ?? ""}
+            onBlur={(e) => e.target.value !== album?.title && update.mutate({ title: e.target.value })}
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="desc">Descriere</Label>
+          <Input
+            id="desc"
+            key={album?.description}
+            defaultValue={album?.description ?? ""}
+            onBlur={(e) => update.mutate({ description: e.target.value })}
+          />
+        </div>
+        <div className="flex items-center justify-between gap-4 sm:col-span-2">
+          <div>
+            <p className="text-sm">Permite descărcările</p>
+            <p className="text-xs text-muted-foreground">
+              Clients can save original files from this album.
+            </p>
+          </div>
+          <Switch
+            checked={album?.allow_downloads ?? false}
+            onCheckedChange={(v) => update.mutate({ allow_downloads: v })}
+          />
+        </div>
+      </div></section>
+
+      <section className="mt-6 rounded-3xl border border-border/70 bg-card p-6 shadow-[0_18px_60px_-45px_hsl(var(--foreground)/0.2)]">
+        <h2 className="text-xs uppercase tracking-[0.15em] text-muted-foreground">Cod de acces</h2>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Când este activat, clientul trebuie să introducă acest cod înainte de a vedea fotografiile. Codul este generat o singură dată și nu poate fi recuperat din admin.
+        </p>
+        <div className="mt-5 flex items-center justify-between gap-4">
+          <div>
+            <p className="text-sm">Solicită cod de acces</p>
+            <p className="text-xs text-muted-foreground">Dezactivarea păstrează restul setărilor albumului.</p>
+          </div>
+          <Switch
+            checked={album?.access_code_enabled ?? false}
+            disabled={accessCodeMutation.isPending}
+            onCheckedChange={(v) => { setNewAccessCode(null); accessCodeMutation.mutate(v); }}
+          />
+        </div>
+        {newAccessCode ? (
+          <div className="mt-4 rounded-xl border border-border bg-muted/30 p-4">
+            <p className="text-xs text-muted-foreground">Cod nou — copiază-l și trimite-l clientului acum</p>
+            <p className="mt-2 select-all font-mono text-xl tracking-[0.18em]">{newAccessCode}</p>
+            <Button className="mt-3" type="button" variant="outline" onClick={() => {
+              void navigator.clipboard.writeText(newAccessCode).then(() => toast.success("Cod copiat")).catch(() => toast.error("Nu am putut copia codul."));
+            }}>Copiază codul</Button>
+          </div>
+        ) : null}
+      </section>
+
+      <section className="mt-6 rounded-3xl border border-border/70 bg-card p-6 shadow-[0_18px_60px_-45px_hsl(var(--foreground)/0.2)]">
+        <h2 className="text-xs uppercase tracking-[0.15em] text-muted-foreground">Album fizic</h2>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Activează previzualizarea și formularul de comandă numai pentru albumele în care dorești să oferi acest serviciu.
+        </p>
+        <div className="mt-5 flex items-center justify-between gap-4">
+          <div>
+            <p className="text-sm">Permite previzualizarea albumului fizic</p>
+            <p className="text-xs text-muted-foreground">Când este dezactivată, clientul nu vede butonul în galeria privată.</p>
+          </div>
+          <Switch
+            checked={album?.physical_album_enabled ?? false}
+            disabled={update.isPending}
+            onCheckedChange={(v) => update.mutate({ physical_album_enabled: v })}
+          />
+        </div>
+      </section>
+
+      <section className="mt-10 rounded-3xl border border-border/70 bg-card p-6 shadow-[0_18px_60px_-45px_hsl(var(--foreground)/0.2)]">
+        <h2 className="text-xs uppercase tracking-[0.15em] text-muted-foreground">Selecția clientului</h2>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Let the client mark the photos they want you to deliver or retouch.
+        </p>
+
+        <div className="mt-5 flex items-center justify-between gap-4">
+          <div>
+            <p className="text-sm">Permite selecția fotografiilor</p>
+            <p className="text-xs text-muted-foreground">
+              Selected photos are stored privately for this client and album.
+            </p>
+          </div>
+          <Switch
+            checked={album?.selection_enabled ?? true}
+            onCheckedChange={(v) => update.mutate({ selection_enabled: v })}
+          />
+        </div>
+
+        <div className="mt-5 max-w-sm space-y-2">
+          <Label htmlFor="selection-limit">Limita selecției</Label>
+          <Input
+            id="selection-limit"
+            type="number"
+            min="1"
+            placeholder="Nelimitat"
+            value={album?.selection_limit ?? ""}
+            onChange={(e) => {
+              const value = e.target.value === "" ? null : Math.max(1, Number(e.target.value));
+              update.mutate({ selection_limit: value });
+            }}
+            disabled={!(album?.selection_enabled ?? true)}
+          />
+          <p className="text-xs text-muted-foreground">Lasă gol pentru selecții nelimitate.</p>
+        </div>
+      </section>
+
+      <section className="mt-10 rounded-3xl border border-border/70 bg-card p-6 shadow-[0_18px_60px_-45px_hsl(var(--foreground)/0.2)]">
+        <h2 className="text-xs uppercase tracking-[0.15em] text-muted-foreground">Watermark</h2>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Adds a visible studio mark over the client gallery and fullscreen preview. Originals and downloads stay clean.
+        </p>
+
+        <div className="mt-5 flex items-center justify-between gap-4">
+          <div>
+            <p className="text-sm">Show watermark</p>
+            <p className="text-xs text-muted-foreground">Useful for proofing before the final delivery.</p>
+          </div>
+          <Switch
+            checked={album?.watermark_enabled ?? false}
+            onCheckedChange={(v) => update.mutate({ watermark_enabled: v })}
+          />
+        </div>
+
+        <div className="mt-5 grid gap-5 sm:grid-cols-2">
+          <div className="space-y-2">
+            <Label htmlFor="watermark-text">Watermark text</Label>
+            <Input
+              id="watermark-text"
+              key={album?.watermark_text}
+              defaultValue={album?.watermark_text ?? "Foto-Video Studio"}
+              maxLength={80}
+              onBlur={(e) => {
+                const value = e.target.value.trim();
+                if (value && value !== album?.watermark_text) update.mutate({ watermark_text: value });
+              }}
+            />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="watermark-position">Position</Label>
+            <select
+              id="watermark-position"
+              value={album?.watermark_position ?? "center"}
+              onChange={(e) => update.mutate({ watermark_position: e.target.value })}
+              className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+            >
+              <option value="top-left">Top left</option>
+              <option value="top-right">Top right</option>
+              <option value="center">Center</option>
+              <option value="bottom-left">Bottom left</option>
+              <option value="bottom-right">Bottom right</option>
+            </select>
+          </div>
+
+          <div className="space-y-2 sm:col-span-2">
+            <Label htmlFor="watermark-opacity">
+              Opacity — {Math.round((album?.watermark_opacity ?? 0.28) * 100)}%
+            </Label>
+            <input
+              id="watermark-opacity"
+              type="range"
+              min="5"
+              max="80"
+              step="1"
+              value={Math.round((album?.watermark_opacity ?? 0.28) * 100)}
+              onChange={(e) => update.mutate({ watermark_opacity: Number(e.target.value) / 100 })}
+              className="w-full"
+            />
+            <p className="text-xs text-muted-foreground">5% is subtle; 80% is strong proofing.</p>
+          </div>
+        </div>
+      </section>
+
+      <section className="mt-10 rounded border border-border bg-card p-6">
+        <h2 className="text-xs uppercase tracking-[0.15em] text-muted-foreground">Album password</h2>
+        <p className="mt-2 text-sm text-muted-foreground">
+          {album?.password_hash
+            ? "Acest album solicită o parolă înainte de încărcarea fotografiilor."
+            : "Acest album se deschide direct din linkul privat."}
+        </p>
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <Input
+            className="max-w-xs"
+            type="password"
+            placeholder="Parolă nouă"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+          <Button
+            size="sm"
+            disabled={password.length < 4 || savePassword.isPending}
+            onClick={() => savePassword.mutate(password)}
+          >
+            Set password
+          </Button>
+          {album?.password_hash ? (
+            <Button size="sm" variant="outline" onClick={() => savePassword.mutate(null)}>
+              Remove password
+            </Button>
+          ) : null}
+        </div>
+      </section>
+
+
+      <section className="mt-10 rounded-3xl border border-border/70 bg-card p-6 shadow-[0_18px_60px_-45px_hsl(var(--foreground)/0.2)]">
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <p className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground">Client feedback</p>
+            <h2 className="mt-1 font-serif text-2xl font-light">Album reviews</h2>
+          </div>
+          <span className="text-xs text-muted-foreground">{feedback?.length ?? 0} review{feedback?.length === 1 ? "" : "s"}</span>
+        </div>
+
+        <div className="mt-6 space-y-4">
+          {(feedback ?? []).map((item) => (
+            <article key={item.id} className="rounded-2xl border border-border/60 bg-background/40 p-5">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <div className="flex items-center gap-1" aria-label={`${item.rating} out of 5 stars`}>
+                    {Array.from({ length: 5 }, (_, i) => (
+                      <span key={i} className="text-sm">{i < item.rating ? "★" : "☆"}</span>
+                    ))}
+                  </div>
+                  {item.message ? <p className="mt-3 whitespace-pre-wrap text-sm leading-6">{item.message}</p> : <p className="mt-3 text-sm italic text-muted-foreground">No written comment.</p>}
+                  <p className="mt-3 text-[11px] text-muted-foreground">
+                    {new Date(item.updated_at ?? item.created_at).toLocaleString()}
+                  </p>
+                </div>
+                <select
+                  value={item.status}
+                  onChange={(e) => feedbackStatus.mutate({ id: item.id, status: e.target.value as "new" | "read" | "archived" })}
+                  className="h-9 rounded-md border border-input bg-background px-2 text-xs"
+                >
+                  <option value="new">Nou</option>
+                  <option value="read">Citit</option>
+                  <option value="archived">Arhivat</option>
+                </select>
+              </div>
+            </article>
+          ))}
+          {feedback?.length === 0 ? <p className="py-3 text-sm text-muted-foreground">No client feedback for this album yet.</p> : null}
+        </div>
+      </section>
+
+      <section className="mt-12">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="text-xs uppercase tracking-[0.15em] text-muted-foreground">
+              Photos ({photos?.length ?? 0})
+            </h2>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {photos?.filter((p) => p.favorite).length ?? 0} selected by client
+              {album?.selection_limit ? ` · limit ${album.selection_limit}` : ""}
+            </p>
+          </div>
+          <div className="flex items-center gap-4">
+            {photos?.some((p) => p.favorite) ? (
+              <button
+                type="button"
+                onClick={() => setShowSelectedOnly((v) => !v)}
+                className="text-xs uppercase tracking-[0.15em] hover:underline"
+              >
+                {showSelectedOnly ? "Afișează toate" : "Afișează selecția"}
+              </button>
+            ) : null}
+            <Link
+              to="/admin/upload"
+              search={{ albumId }}
+              className="text-xs uppercase tracking-[0.15em] hover:underline"
+            >
+              Upload photos
+            </Link>
+          </div>
+        </div>
+        <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
+          {visiblePhotos.map((p) => (
+            <figure key={p.id} className="group relative overflow-hidden rounded-2xl bg-muted shadow-sm ring-1 ring-border/60">
+              {p.url ? (
+                <img
+                  src={p.url}
+                  alt={p.filename}
+                  loading="lazy"
+                  className="aspect-square w-full object-cover transition duration-700 group-hover:scale-[1.04]"
+                />
+              ) : (
+                <div className="aspect-square w-full" />
+              )}
+              {p.favorite ? (
+                <span className="absolute left-2 top-2 rounded bg-background/85 px-1.5 py-0.5 text-[10px] uppercase tracking-wider">
+                  Selected
+                </span>
+              ) : null}
+              <button
+                onClick={() => removePhoto.mutate(p.id)}
+                className="absolute right-2 top-2 rounded bg-background/85 px-2 py-0.5 text-[10px] uppercase tracking-wider opacity-0 transition group-hover:opacity-100"
+              >
+                Remove
+              </button>
+            </figure>
+          ))}
+        </div>
+        {visiblePhotos.length === 0 ? (
+          <p className="mt-4 text-sm text-muted-foreground">
+            {showSelectedOnly ? "Nu a fost selectată nicio fotografie încă." : "Nicio fotografie în acest album încă."}
+          </p>
+        ) : null}
+      </section>
+
+      <Button
+        variant="ghost"
+        size="sm"
+        className="mt-10 text-destructive"
+        onClick={() => removeAlbum.mutate()}
+      >
+        Delete album
+      </Button>
+    </AdminShell>
+  );
+}

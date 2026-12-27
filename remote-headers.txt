@@ -1,0 +1,17 @@
+HTTP/1.1 200 OK
+Date: Thu, 19 Nov 2026 10:06:27 GMT
+Content-Type: image/vnd.microsoft.icon
+Content-Length: 2438
+Connection: keep-alive
+CF-Ray: a5ce66feff49c9cd-OTP
+CF-Cache-Status: MISS
+Accept-Ranges: bytes
+Cache-Control: max-age=14400
+ETag: "986-LlYzyKPoAlIQa/U4rFGKE7eT35E"
+Last-Modified: Thu, 19 Nov 2026 09:40:23 GMT
+Server: cloudflare
+Vary: Accept-Encoding
+Report-To: {"group":"cf-nel","max_age":604800,"endpoints":[{"url":"https://a.nel.cloudflare.com/report/v4?s=uTPL1E9%2FBB7%2BvOsUUHS9x2owPWXTMcOjpmMp%2BTNxmwbXRu0rXlkiq97ZJjH9c7rrbp1pL15cuAoT4%2FbXOUFd779IGyko9FumefaL084naogzDQvGPOyeRRjeTRSCOYw9GU9oxDyX"}]}
+Nel: {"report_to":"cf-nel","success_fraction":0.0,"max_age":604800}
+alt-svc: h3=":443"; ma=86400
+
