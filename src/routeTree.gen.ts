@@ -32,6 +32,8 @@ import { Route as AuthenticatedAdminAlbumsAlbumIdRouteImport } from './routes/_a
 import { Route as AuthenticatedAdminCapacityIndexRouteImport } from './routes/_authenticated/admin.capacity.index'
 import { Route as AuthenticatedAdminClientsIndexRouteImport } from './routes/_authenticated/admin.clients.index'
 import { Route as AuthenticatedAdminClientsClientIdRouteImport } from './routes/_authenticated/admin.clients.$clientId'
+import { Route as AuthenticatedAdminCrmIndexRouteImport } from './routes/_authenticated/admin.crm.index'
+import { Route as AuthenticatedAdminCrmContactIdRouteImport } from './routes/_authenticated/admin.crm.$contactId'
 import { Route as AuthenticatedAdminEventsEventIdRouteImport } from './routes/_authenticated/admin.events.$eventId'
 import { Route as AuthenticatedAdminPackagesIndexRouteImport } from './routes/_authenticated/admin.packages.index'
 import { Route as AuthenticatedAdminQuotesIndexRouteImport } from './routes/_authenticated/admin.quotes.index'
@@ -163,6 +165,16 @@ const AuthenticatedAdminClientsClientIdRoute =
     path: '/admin/clients/$clientId',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedAdminCrmIndexRoute = AuthenticatedAdminCrmIndexRouteImport.update({
+  id: '/admin/crm/',
+  path: '/admin/crm/',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedAdminCrmContactIdRoute = AuthenticatedAdminCrmContactIdRouteImport.update({
+  id: '/admin/crm/$contactId',
+  path: '/admin/crm/$contactId',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedAdminEventsEventIdRoute =
   AuthenticatedAdminEventsEventIdRouteImport.update({
     id: '/admin/events/$eventId',
@@ -214,6 +226,8 @@ export interface FileRoutesByFullPath {
   '/g/$token/': typeof GTokenIndexRoute
   '/admin/albums/$albumId': typeof AuthenticatedAdminAlbumsAlbumIdRoute
   '/admin/clients/$clientId': typeof AuthenticatedAdminClientsClientIdRoute
+  '/admin/crm/$contactId': typeof AuthenticatedAdminCrmContactIdRoute
+  '/admin/crm/': typeof AuthenticatedAdminCrmIndexRoute
   '/admin/events/$eventId': typeof AuthenticatedAdminEventsEventIdRoute
   '/g/$token/$eventSlug/$albumSlug': typeof GTokenEventSlugAlbumSlugRoute
   '/admin/capacity/': typeof AuthenticatedAdminCapacityIndexRoute
@@ -247,6 +261,8 @@ export interface FileRoutesByTo {
   '/g/$token/$eventSlug/$albumSlug': typeof GTokenEventSlugAlbumSlugRoute
   '/admin/capacity': typeof AuthenticatedAdminCapacityIndexRoute
   '/admin/clients': typeof AuthenticatedAdminClientsIndexRoute
+  '/admin/crm/$contactId': typeof AuthenticatedAdminCrmContactIdRoute
+  '/admin/crm': typeof AuthenticatedAdminCrmIndexRoute
   '/admin/packages': typeof AuthenticatedAdminPackagesIndexRoute
   '/admin/quotes': typeof AuthenticatedAdminQuotesIndexRoute
   '/g/$token/$eventSlug': typeof GTokenEventSlugIndexRoute
@@ -274,6 +290,8 @@ export interface FileRoutesById {
   '/g/$token/': typeof GTokenIndexRoute
   '/_authenticated/admin/albums/$albumId': typeof AuthenticatedAdminAlbumsAlbumIdRoute
   '/_authenticated/admin/clients/$clientId': typeof AuthenticatedAdminClientsClientIdRoute
+  '/_authenticated/admin/crm/$contactId': typeof AuthenticatedAdminCrmContactIdRoute
+  '/_authenticated/admin/crm/': typeof AuthenticatedAdminCrmIndexRoute
   '/_authenticated/admin/events/$eventId': typeof AuthenticatedAdminEventsEventIdRoute
   '/g/$token/$eventSlug/$albumSlug': typeof GTokenEventSlugAlbumSlugRoute
   '/_authenticated/admin/capacity/': typeof AuthenticatedAdminCapacityIndexRoute
@@ -305,6 +323,8 @@ export interface FileRouteTypes {
     | '/g/$token/'
     | '/admin/albums/$albumId'
     | '/admin/clients/$clientId'
+    | '/admin/crm/$contactId'
+    | '/admin/crm/'
     | '/admin/events/$eventId'
     | '/g/$token/$eventSlug/$albumSlug'
     | '/admin/capacity/'
@@ -338,6 +358,8 @@ export interface FileRouteTypes {
     | '/g/$token/$eventSlug/$albumSlug'
     | '/admin/capacity'
     | '/admin/clients'
+    | '/admin/crm/$contactId'
+    | '/admin/crm'
     | '/admin/packages'
     | '/admin/quotes'
     | '/g/$token/$eventSlug'
@@ -364,6 +386,8 @@ export interface FileRouteTypes {
     | '/g/$token/'
     | '/_authenticated/admin/albums/$albumId'
     | '/_authenticated/admin/clients/$clientId'
+    | '/_authenticated/admin/crm/$contactId'
+    | '/_authenticated/admin/crm/'
     | '/_authenticated/admin/events/$eventId'
     | '/g/$token/$eventSlug/$albumSlug'
     | '/_authenticated/admin/capacity/'
@@ -552,6 +576,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminClientsClientIdRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/admin/crm/': {
+      id: '/_authenticated/admin/crm/'
+      path: '/admin/crm'
+      fullPath: '/admin/crm/'
+      preLoaderRoute: typeof AuthenticatedAdminCrmIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/admin/crm/$contactId': {
+      id: '/_authenticated/admin/crm/$contactId'
+      path: '/admin/crm/$contactId'
+      fullPath: '/admin/crm/$contactId'
+      preLoaderRoute: typeof AuthenticatedAdminCrmContactIdRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/admin/events/$eventId': {
       id: '/_authenticated/admin/events/$eventId'
       path: '/admin/events/$eventId'
@@ -604,6 +642,8 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedAdminEventsEventIdRoute: typeof AuthenticatedAdminEventsEventIdRoute
   AuthenticatedAdminCapacityIndexRoute: typeof AuthenticatedAdminCapacityIndexRoute
   AuthenticatedAdminClientsIndexRoute: typeof AuthenticatedAdminClientsIndexRoute
+  AuthenticatedAdminCrmIndexRoute: typeof AuthenticatedAdminCrmIndexRoute
+  AuthenticatedAdminCrmContactIdRoute: typeof AuthenticatedAdminCrmContactIdRoute
   AuthenticatedAdminPackagesIndexRoute: typeof AuthenticatedAdminPackagesIndexRoute
   AuthenticatedAdminQuotesIndexRoute: typeof AuthenticatedAdminQuotesIndexRoute
 }
@@ -623,6 +663,8 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAdminEventsEventIdRoute: AuthenticatedAdminEventsEventIdRoute,
   AuthenticatedAdminCapacityIndexRoute: AuthenticatedAdminCapacityIndexRoute,
   AuthenticatedAdminClientsIndexRoute: AuthenticatedAdminClientsIndexRoute,
+  AuthenticatedAdminCrmIndexRoute: AuthenticatedAdminCrmIndexRoute,
+  AuthenticatedAdminCrmContactIdRoute: AuthenticatedAdminCrmContactIdRoute,
   AuthenticatedAdminPackagesIndexRoute: AuthenticatedAdminPackagesIndexRoute,
   AuthenticatedAdminQuotesIndexRoute: AuthenticatedAdminQuotesIndexRoute,
 }
