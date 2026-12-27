@@ -132,6 +132,7 @@ export const crmUpdateRequest = createServerFn({ method: "POST" })
     const db=await getAdminDb(context as unknown as AuthContext);
     const patch:any={status:data.status,outcome_reason:data.outcomeReason || null};
     if(data.status==="completed") patch.completed_at=new Date().toISOString();
+    else patch.completed_at=null;
     if(data.finalAmount !== undefined) patch.final_amount=data.finalAmount;
     const {error}=await db.from("crm_requests").update(patch).eq("id",data.requestId);
     if(error) throw new Error("Nu am putut actualiza solicitarea.");
@@ -148,7 +149,10 @@ export const crmAddHistory = createServerFn({ method: "POST" })
   }).parse(input))
   .handler(async ({data,context}) => {
     const db=await getAdminDb(context as unknown as AuthContext);
-    const {error}=await db.from("crm_history").insert({...data,contact_id:data.contactId,request_id:data.requestId ?? null,created_by:(context as any).userId});
+    const {error}=await db.from("crm_history").insert({
+      contact_id:data.contactId,request_id:data.requestId ?? null,category:data.category,
+      sentiment:data.sentiment,title:data.title,description:data.description,created_by:(context as any).userId,
+    });
     if(error) throw new Error("Nu am putut adăuga evenimentul în istoric.");
     return {ok:true};
   });
