@@ -131,7 +131,11 @@ export const getClientGallery = createServerFn({ method: "POST" })
       .eq("client_id", clientRow.id)
       .order("event_date", { ascending: false });
 
-    const { data: globalTermsForGallery } = await admin.from("album_access_terms_settings").select("enabled").eq("id", true).maybeSingle();\n    const { data: albumIdsForGallery } = await admin.from("albums").select("id,event_id").in("event_id", (events ?? []).map((e:any)=>e.id));\n    const { data: albumTermsForGallery } = (albumIdsForGallery ?? []).length ? await admin.from("album_access_terms_album_settings").select("album_id").in("album_id", (albumIdsForGallery ?? []).map((a:any)=>a.id)).eq("enabled",true) : {data:[]};\n    const hideEventCovers = globalTermsForGallery?.enabled === true || (albumTermsForGallery ?? []).length > 0;\n    const explicitCoverPaths = hideEventCovers ? [] : (events ?? []).map((e) => e.cover_image);
+    const { data: globalTermsForGallery } = await admin.from("album_access_terms_settings").select("enabled").eq("id", true).maybeSingle();
+    const { data: albumIdsForGallery } = await admin.from("albums").select("id,event_id").in("event_id", (events ?? []).map((e:any)=>e.id));
+    const { data: albumTermsForGallery } = (albumIdsForGallery ?? []).length ? await admin.from("album_access_terms_album_settings").select("album_id").in("album_id", (albumIdsForGallery ?? []).map((a:any)=>a.id)).eq("enabled",true) : {data:[]};
+    const hideEventCovers = globalTermsForGallery?.enabled === true || (albumTermsForGallery ?? []).length > 0;
+    const explicitCoverPaths = hideEventCovers ? [] : (events ?? []).map((e) => e.cover_image);
 
     const fallbackMedia = await Promise.all(
       (events ?? []).map(async (event) => {
@@ -433,7 +437,9 @@ export const getOriginalDownloadUrl = createServerFn({ method: "POST" })
     if (!media || !album || album.events.client_id !== clientRow.id) {
       throw new Error("Not found");
     }
-    const access = await checkAlbumAccessTerms(admin, album.id, clientRow.id, data.visitorSessionToken);\n    if (access.required && !access.accepted) throw new Error("Trebuie să accepți condițiile de acces înainte de descărcare.");\n    if (!album.allow_downloads) throw new Error("Downloads are disabled for this album");
+    const access = await checkAlbumAccessTerms(admin, album.id, clientRow.id, data.visitorSessionToken);
+    if (access.required && !access.accepted) throw new Error("Trebuie să accepți condițiile de acces înainte de descărcare.");
+    if (!album.allow_downloads) throw new Error("Downloads are disabled for this album");
     if ((album.password_hash || album.access_code_enabled) && !(await verifyAlbumGrant(data.grant, album.id, tokenHash))) {
       throw new Error("Album is locked");
     }
@@ -465,7 +471,8 @@ export const getAlbumDownloadUrls = createServerFn({ method: "POST" })
         eventSlug: z.string(),
         albumSlug: z.string(),
         grant: z.string().nullish(),
-        mediaIds: z.array(z.string().uuid()).max(2000).optional(),\n        visitorSessionToken: z.string().min(32).max(200).nullish(),
+        mediaIds: z.array(z.string().uuid()).max(2000).optional(),
+        visitorSessionToken: z.string().min(32).max(200).nullish(),
       })
       .parse(input),
   )
