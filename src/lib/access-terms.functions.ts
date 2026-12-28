@@ -26,7 +26,7 @@ export const accessTermsAdminGet = createServerFn({ method: "GET" })
       db.from("album_access_terms_versions").select("id,scope,version_number,body,status,reason,content_sha256,created_by,created_at,published_by,published_at").eq("scope","general").order("version_number",{ascending:false}).limit(100),
       data.albumId ? db.from("album_access_terms_album_settings").select("*").eq("album_id",data.albumId).maybeSingle() : Promise.resolve({data:null,error:null}),
       data.albumId ? db.from("album_access_terms_versions").select("id,scope,album_id,version_number,body,status,reason,content_sha256,created_by,created_at,published_by,published_at").eq("album_id",data.albumId).order("version_number",{ascending:false}).limit(100) : Promise.resolve({data:[],error:null}),
-      data.albumId ? db.from("album_access_sessions").select("id,client_id,accepted_at,revoked_at,general_version_id,album_version_id,revocation_reason").eq("album_id",data.albumId).order("accepted_at",{ascending:false}).limit(500) : Promise.resolve({data:[],error:null}),
+      data.albumId ? db.from("album_access_sessions").select("id,client_id,accepted_at,revoked_at,revoked_by,general_version_id,album_version_id,revocation_reason").eq("album_id",data.albumId).order("accepted_at",{ascending:false}).limit(500) : Promise.resolve({data:[],error:null}),
       data.albumId ? db.from("album_access_history").select("*").in("album_id",[data.albumId,"00000000-0000-0000-0000-000000000000"]).order("occurred_at",{ascending:false}).limit(500) : Promise.resolve({data:[],error:null}),
       db.from("album_access_sessions").select("general_version_id").not("general_version_id","is",null).limit(10000),
     ]);
