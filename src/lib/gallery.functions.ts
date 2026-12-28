@@ -9,7 +9,7 @@ const SIGNED_URL_TTL = 60 * 60; // 1 hour
 const tokenInput = z.object({ token: z.string().min(20).max(200) });
 
 type Ctx = {
-  admin: any;
+  admin: Awaited<typeof import("@/integrations/supabase/client.server")>["supabaseAdmin"];
   clientRow: { id: string; name: string; gallery_alias: string | null; gallery_theme: string | null };
   tokenHash: string;
 };
@@ -55,10 +55,11 @@ async function checkAlbumAccessTerms(
   albumId: string,
   clientId: string,
   visitorSessionToken?: string | null,
-) {
+ ) {
+  const accessDb = admin as any;
   const [globalResult, albumSettingResult] = await Promise.all([
-    admin.from("album_access_terms_settings").select("enabled,current_general_version_id").eq("id", true).maybeSingle(),
-    admin.from("album_access_terms_album_settings").select("enabled,current_version_id").eq("album_id", albumId).maybeSingle(),
+    accessDb.from("album_access_terms_settings").select("enabled,current_general_version_id").eq("id", true).maybeSingle(),
+    accessDb.from("album_access_terms_album_settings").select("enabled,current_version_id").eq("album_id", albumId).maybeSingle(),
   ]);
   if (globalResult.error || albumSettingResult.error) throw new Error("Nu am putut verifica regulile de acces. Accesul la album a fost blocat preventiv.");
   const global = globalResult.data;
@@ -82,7 +83,7 @@ async function checkAlbumAccessTerms(
   }
 
   const ids = [generalVersionId, albumVersionId].filter(Boolean);
-  const { data: versions, error } = await admin.from("album_access_terms_versions")
+  const { data: versions, error } = await accessDb.from("album_access_terms_versions")
     .select("id,scope,version_number,body,content_sha256").in("id", ids);
   if (error) throw new Error("Nu am putut verifica termenii de acces.");
   return {
@@ -136,13 +137,14 @@ export const getClientGallery = createServerFn({ method: "POST" })
       .eq("client_id", clientRow.id)
       .order("event_date", { ascending: false });
 
-    const { data: globalTermsForGallery, error: globalTermsError } = await admin.from("album_access_terms_settings").select("enabled").eq("id", true).maybeSingle();
+    const accessDb = admin as any;
+    const { data: globalTermsForGallery, error: globalTermsError } = await accessDb.from("album_access_terms_settings").select("enabled").eq("id", true).maybeSingle();
     if (globalTermsError) throw new Error("Nu am putut verifica regulile de acces.");
     const { data: albumIdsForGallery } = (events ?? []).length
       ? await admin.from("albums").select("id,event_id").in("event_id", (events ?? []).map((e:any)=>e.id))
       : { data: [] };
     const { data: albumTermsForGallery } = (albumIdsForGallery ?? []).length
-      ? await admin.from("album_access_terms_album_settings").select("album_id").in("album_id", (albumIdsForGallery ?? []).map((a:any)=>a.id)).eq("enabled",true)
+      ? await accessDb.from("album_access_terms_album_settings").select("album_id").in("album_id", (albumIdsForGallery ?? []).map((a:any)=>a.id)).eq("enabled",true)
       : {data:[]};
     const hideEventCovers = globalTermsForGallery?.enabled === true || (albumTermsForGallery ?? []).length > 0;
     const explicitCoverPaths = hideEventCovers ? [] : (events ?? []).map((e) => e.cover_image);
@@ -219,7 +221,8 @@ export const getEventGallery = createServerFn({ method: "POST" })
       .order("created_at", { ascending: true });
 
     const gatedAlbumIds = new Set<string>();
-    const { data: globalTerms, error: globalTermsError } = await admin.from("album_access_terms_settings").select("enabled").eq("id", true).maybeSingle();
+    const accessDb = admin as any;
+    const { data: globalTerms, error: globalTermsError } = await accessDb.from("album_access_terms_settings").select("enabled").eq("id", true).maybeSingle();
     if (globalTermsError) throw new Error("Nu am putut verifica regulile de acces.");
     if (globalTerms?.enabled) for (const album of albums ?? []) gatedAlbumIds.add(album.id);
     else if ((albums ?? []).length) {
