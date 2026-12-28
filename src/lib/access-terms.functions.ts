@@ -77,15 +77,12 @@ export const accessTermsSetEnabled = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => z.object({ scope:z.enum(["global","album"]), albumId:uuid.optional(), enabled:z.boolean(), reason }).refine(v => (v.scope === "global" && !v.albumId) || (v.scope === "album" && !!v.albumId)).parse(input))
   .handler(async ({ data, context }) => {
     const db = await adminDb(context as unknown as AuthContext);
-    if (data.scope === "global") {
-      const { error } = await db.from("album_access_terms_settings").upsert({id:true,enabled:data.enabled,updated_by:(context as any).userId,updated_at:new Date().toISOString()});
-      if (error) throw new Error("Nu am putut actualiza setarea globală.");
-    } else {
-      const { error } = await db.from("album_access_terms_album_settings").upsert({album_id:data.albumId,enabled:data.enabled,updated_by:(context as any).userId,updated_at:new Date().toISOString()});
-      if (error) throw new Error("Nu am putut actualiza setarea albumului.");
-    }
-    if (data.albumId) await db.rpc("append_album_access_history",{p_album_id:data.albumId,p_event_type:data.enabled?"feature_enabled":"feature_disabled",p_actor_user_id:(context as any).userId,p_reason:data.reason});
-    return {ok:true};
+    const { data: count, error } = await db.rpc("set_album_access_terms_enabled", {
+      p_scope:data.scope,p_album_id:data.albumId??null,p_enabled:data.enabled,
+      p_actor_user_id:(context as any).userId,p_reason:data.reason,
+    });
+    if(error) throw new Error("Nu am putut actualiza setarea condițiilor.");
+    return {ok:true,affectedAlbums:count??0};
   });
 
 export const accessTermsRevokeSession = createServerFn({ method: "POST" })
