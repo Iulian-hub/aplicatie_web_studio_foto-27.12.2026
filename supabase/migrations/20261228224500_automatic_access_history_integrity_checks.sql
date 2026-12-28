@@ -51,8 +51,6 @@ BEGIN
   FROM public.verify_album_access_history(p_album_id);
 
   IF coalesce(v_valid, false) IS NOT TRUE THEN
-    INSERT INTO public.album_access_integrity_alerts(album_id,first_invalid_history_id,details)
-    VALUES(p_album_id,v_invalid_id,'A new history event was blocked because the existing SHA-256 chain is invalid');
     RAISE EXCEPTION 'Album access history integrity is compromised at record %', v_invalid_id;
   END IF;
 
