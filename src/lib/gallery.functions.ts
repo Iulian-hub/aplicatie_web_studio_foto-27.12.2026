@@ -204,12 +204,19 @@ export const getEventGallery = createServerFn({ method: "POST" })
       .order("sort_order", { ascending: true })
       .order("created_at", { ascending: true });
 
-    const coverPaths = (albums ?? []).map((a) => (a.password_hash || a.access_code_enabled) ? null : a.cover_image);
+    const gatedAlbumIds = new Set<string>();
+    const { data: globalTerms } = await admin.from("album_access_terms_settings").select("enabled").eq("id", true).maybeSingle();
+    if (globalTerms?.enabled) for (const album of albums ?? []) gatedAlbumIds.add(album.id);
+    else if ((albums ?? []).length) {
+      const { data: albumTerms } = await admin.from("album_access_terms_album_settings").select("album_id").in("album_id", (albums ?? []).map((a:any)=>a.id)).eq("enabled", true);
+      for (const setting of albumTerms ?? []) gatedAlbumIds.add(setting.album_id);
+    }
+    const coverPaths = (albums ?? []).map((a) => (a.password_hash || a.access_code_enabled || gatedAlbumIds.has(a.id)) ? null : a.cover_image);
 
     // If an album has no explicit cover, use its first photo thumbnail.
     const fallbackMedia = await Promise.all(
       (albums ?? []).map(async (a) => {
-        if (a.password_hash || a.access_code_enabled || a.cover_image) return null;
+        if (a.password_hash || a.access_code_enabled || gatedAlbumIds.has(a.id) || a.cover_image) return null;
         const { data: first } = await admin
           .from("media")
           .select("thumbnail_file_path")
