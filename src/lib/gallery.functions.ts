@@ -49,6 +49,47 @@ async function recordClientActivity(
   }
 }
 
+
+async function checkAlbumAccessTerms(
+  admin: Ctx["admin"],
+  albumId: string,
+  clientId: string,
+  visitorSessionToken?: string | null,
+) {
+  const [{ data: global }, { data: albumSetting }] = await Promise.all([
+    admin.from("album_access_terms_settings").select("enabled,current_general_version_id").eq("id", true).maybeSingle(),
+    admin.from("album_access_terms_album_settings").select("enabled,current_version_id").eq("album_id", albumId).maybeSingle(),
+  ]);
+  const generalVersionId = global?.enabled ? global.current_general_version_id : null;
+  const albumVersionId = albumSetting?.enabled ? albumSetting.current_version_id : null;
+  if (!generalVersionId && !albumVersionId) return { required: false as const, accepted: true as const, terms: [] as any[] };
+
+  if (visitorSessionToken && visitorSessionToken.length >= 32) {
+    const { createHash } = await import("node:crypto");
+    const sessionHash = createHash("sha256").update(visitorSessionToken, "utf8").digest("hex");
+    const { data: session } = await admin.from("album_access_sessions")
+      .select("id,general_version_id,album_version_id")
+      .eq("album_id", albumId).eq("client_id", clientId)
+      .eq("session_token_hash", sessionHash).is("revoked_at", null).maybeSingle();
+    if (session && session.general_version_id === generalVersionId && session.album_version_id === albumVersionId) {
+      return { required: true as const, accepted: true as const, terms: [] as any[] };
+    }
+  }
+
+  const ids = [generalVersionId, albumVersionId].filter(Boolean);
+  const { data: versions, error } = await admin.from("album_access_terms_versions")
+    .select("id,scope,version_number,body,content_sha256").in("id", ids);
+  if (error) throw new Error("Nu am putut verifica termenii de acces.");
+  return {
+    required: true as const,
+    accepted: false as const,
+    terms: (versions ?? []).sort((a: any, b: any) => a.scope === "general" ? -1 : b.scope === "general" ? 1 : 0)
+      .map((v: any) => ({ id: v.id, scope: v.scope, versionNumber: v.version_number, body: v.body, sha256: v.content_sha256 })),
+    generalVersionId,
+    albumVersionId,
+  };
+}
+
 async function resolveClient(token: string): Promise<Ctx> {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { hashClientToken } = await import("./gallery-crypto.server");
@@ -256,6 +297,7 @@ export const getAlbumMedia = createServerFn({ method: "POST" })
         eventSlug: z.string(),
         albumSlug: z.string(),
         grant: z.string().nullish(),
+        visitorSessionToken: z.string().min(32).max(200).nullish(),
       })
       .parse(input),
   )
@@ -279,6 +321,8 @@ export const getAlbumMedia = createServerFn({ method: "POST" })
       .maybeSingle();
     if (!album) throw new Error("Gallery not found");
 
+    const accessTerms = await checkAlbumAccessTerms(admin, album.id, clientRow.id, data.visitorSessionToken);
+
     const base = {
       album: {
         slug: album.slug,
@@ -301,7 +345,15 @@ export const getAlbumMedia = createServerFn({ method: "POST" })
       event: { slug: event.slug, title: event.title, eventDate: event.event_date },
       clientName: clientRow.name,
       galleryTheme: clientRow.gallery_theme ?? "editorial",
+      accessRequired: accessTerms.required && !accessTerms.accepted,
+      accessTerms: accessTerms.terms,
+      accessGeneralVersionId: accessTerms.required && !accessTerms.accepted ? accessTerms.generalVersionId : null,
+      accessAlbumVersionId: accessTerms.required && !accessTerms.accepted ? accessTerms.albumVersionId : null,
     };
+
+    if (accessTerms.required && !accessTerms.accepted) {
+      return { ...base, locked: false as const, media: [] };
+    }
 
     if ((album.password_hash || album.access_code_enabled) && !(await verifyAlbumGrant(data.grant, album.id, tokenHash))) {
       await recordClientActivity(admin, clientRow.id, 0, 0, { action: "album_locked_view", eventId: event.id, albumId: album.id });
