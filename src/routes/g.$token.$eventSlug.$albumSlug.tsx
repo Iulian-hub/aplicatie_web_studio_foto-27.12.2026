@@ -111,7 +111,7 @@ function AlbumGallery() {
 
   const { data: feedback } = useQuery({
     queryKey: ["gallery-feedback", token, eventSlug, albumSlug, grant],
-    queryFn: () => fetchFeedback({ data: { token, eventSlug, albumSlug, grant } }),
+    queryFn: () => fetchFeedback({ data: { token, eventSlug, albumSlug, grant, visitorSessionToken } }),
     enabled: !!data && !data.locked,
     retry: false,
   });
@@ -124,6 +124,7 @@ function AlbumGallery() {
           eventSlug,
           albumSlug,
           grant,
+          visitorSessionToken,
           rating: feedbackRating,
           message: feedbackMessage.trim(),
         },
