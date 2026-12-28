@@ -20,6 +20,12 @@ BEGIN
   END IF;
 
   IF p_scope = 'global' THEN
+    IF p_enabled AND NOT EXISTS (
+      SELECT 1 FROM public.album_access_terms_settings
+      WHERE id = true AND current_general_version_id IS NOT NULL
+    ) THEN
+      RAISE EXCEPTION 'Publish or reactivate general terms before enabling them';
+    END IF;
     INSERT INTO public.album_access_terms_settings(id,enabled,updated_by,updated_at)
     VALUES(true,p_enabled,p_actor_user_id,clock_timestamp())
     ON CONFLICT(id) DO UPDATE SET
@@ -34,6 +40,12 @@ BEGIN
     END LOOP;
   ELSE
     IF p_album_id IS NULL THEN RAISE EXCEPTION 'Album is required'; END IF;
+    IF p_enabled AND NOT EXISTS (
+      SELECT 1 FROM public.album_access_terms_album_settings
+      WHERE album_id = p_album_id AND current_version_id IS NOT NULL
+    ) THEN
+      RAISE EXCEPTION 'Publish or reactivate album terms before enabling them';
+    END IF;
     INSERT INTO public.album_access_terms_album_settings(album_id,enabled,updated_by,updated_at)
     VALUES(p_album_id,p_enabled,p_actor_user_id,clock_timestamp())
     ON CONFLICT(album_id) DO UPDATE SET
