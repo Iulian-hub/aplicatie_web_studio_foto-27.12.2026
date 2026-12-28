@@ -334,7 +334,7 @@ function AlbumGallery() {
           </label>
           {accessDecision === "refused" ? <p className="mt-4 text-sm text-destructive">Ai refuzat condițiile. Accesul la fotografii rămâne blocat.</p> : null}
           <div className="mt-7 flex flex-wrap gap-3">
-            <button type="button" disabled={!accessConfirmed || isSubmittingAccess} onClick={() => void decideAccessTerms("accepted")} className="rounded-full bg-foreground px-6 py-3 text-xs font-medium uppercase tracking-[0.14em] text-background disabled:opacity-40">Accept condițiile</button>
+            <button type="button" disabled={!accessConfirmed || isSubmittingAccess} onClick={() => void decideAccessTerms("accepted")} className="rounded-full bg-foreground px-6 py-3 text-xs font-medium uppercase tracking-[0.14em] text-background disabled:opacity-40">{isSubmittingAccess?"Se înregistrează…":"Accept condițiile"}</button>
             <button type="button" disabled={isSubmittingAccess} onClick={() => void decideAccessTerms("refused")} className="rounded-full border border-border px-6 py-3 text-xs font-medium uppercase tracking-[0.14em]">Refuz</button>
           </div>
         </main>
