@@ -143,7 +143,15 @@ export const getPublicAccessTerms = createServerFn({ method: "POST" })
   });
 
 export const submitPublicAccessTermsDecision = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => z.object({token:z.string().min(20).max(200),eventSlug:z.string().min(1).max(120),albumSlug:z.string().min(1).max(120),visitorSessionToken:z.string().min(32).max(200),decision:z.enum(["accepted","refused"]),generalVersionId:uuid.nullable(),albumVersionId:uuid.nullable()}).parse(input))
+  .inputValidator((input: unknown) => z.object({
+    token:z.string().min(20).max(200),
+    eventSlug:z.string().min(1).max(120),
+    albumSlug:z.string().min(1).max(120),
+    visitorSessionToken:z.string().min(32).max(200),
+    decision:z.enum(["accepted","refused"]),
+    generalVersionId:uuid.nullable(),
+    albumVersionId:uuid.nullable()
+  }).parse(input))
   .handler(async ({ data }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { hashClientToken } = await import("./gallery-crypto.server");
@@ -156,23 +164,17 @@ export const submitPublicAccessTermsDecision = createServerFn({ method: "POST" }
     if (!event) throw new Error("Gallery not found");
     const { data: album } = await supabaseAdmin.from("albums").select("id").eq("event_id",event.id).eq("slug",data.albumSlug).maybeSingle();
     if (!album) throw new Error("Gallery not found");
-    const [{data:global},{data:albumSetting}] = await Promise.all([
-      supabaseAdmin.from("album_access_terms_settings").select("enabled,current_general_version_id").eq("id",true).maybeSingle(),
-      supabaseAdmin.from("album_access_terms_album_settings").select("enabled,current_version_id").eq("album_id",album.id).maybeSingle()
-    ]);
-    const generalId = global?.enabled ? global.current_general_version_id : null;
-    const albumId = albumSetting?.enabled ? albumSetting.current_version_id : null;
-    if (data.generalVersionId !== generalId || data.albumVersionId !== albumId) throw new Error("Condițiile s-au modificat. Reîncarcă pagina și verifică versiunea actuală.");
-    if (data.decision === "accepted") {
-      const {data:session,error} = await supabaseAdmin.from("album_access_sessions").insert({album_id:album.id,client_id:client.id,session_token_hash:sessionHash,general_version_id:generalId,album_version_id:albumId,accepted_at:new Date().toISOString()}).select("id").single();
-      if (error || !session) throw new Error("Acceptarea nu a putut fi înregistrată.");
-      await supabaseAdmin.rpc("append_album_access_history",{p_album_id:album.id,p_event_type:"accepted",p_client_id:client.id,p_session_id:session.id,p_general_version_id:generalId,p_album_version_id:albumId,p_payload:{source:"public_gallery"}});
-      return {accepted:true};
-    }
-    await supabaseAdmin.rpc("append_album_access_history",{p_album_id:album.id,p_event_type:"refused",p_client_id:client.id,p_general_version_id:generalId,p_album_version_id:albumId,p_payload:{source:"public_gallery"}});
-    return {accepted:false};
+    const { data: sessionId,error } = await supabaseAdmin.rpc("record_album_access_decision",{
+      p_album_id:album.id,
+      p_client_id:client.id,
+      p_session_token_hash:sessionHash,
+      p_decision:data.decision,
+      p_general_version_id:data.generalVersionId,
+      p_album_version_id:data.albumVersionId,
+    });
+    if(error) throw new Error(error.message.includes("Access terms changed")?"Condițiile s-au modificat. Reîncarcă pagina și verifică versiunea actuală.":"Decizia nu a putut fi înregistrată.");
+    return {accepted:data.decision==="accepted",sessionId:sessionId??null};
   });
-
 
 export const accessTermsWithdrawCurrent = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
