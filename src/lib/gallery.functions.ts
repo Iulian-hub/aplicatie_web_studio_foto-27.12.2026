@@ -131,7 +131,7 @@ export const getClientGallery = createServerFn({ method: "POST" })
       .eq("client_id", clientRow.id)
       .order("event_date", { ascending: false });
 
-    const explicitCoverPaths = (events ?? []).map((e) => e.cover_image);
+    const { data: globalTermsForGallery } = await admin.from("album_access_terms_settings").select("enabled").eq("id", true).maybeSingle();\n    const { data: albumIdsForGallery } = await admin.from("albums").select("id,event_id").in("event_id", (events ?? []).map((e:any)=>e.id));\n    const { data: albumTermsForGallery } = (albumIdsForGallery ?? []).length ? await admin.from("album_access_terms_album_settings").select("album_id").in("album_id", (albumIdsForGallery ?? []).map((a:any)=>a.id)).eq("enabled",true) : {data:[]};\n    const hideEventCovers = globalTermsForGallery?.enabled === true || (albumTermsForGallery ?? []).length > 0;\n    const explicitCoverPaths = hideEventCovers ? [] : (events ?? []).map((e) => e.cover_image);
 
     const fallbackMedia = await Promise.all(
       (events ?? []).map(async (event) => {
