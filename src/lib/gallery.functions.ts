@@ -136,7 +136,8 @@ export const getClientGallery = createServerFn({ method: "POST" })
       .eq("client_id", clientRow.id)
       .order("event_date", { ascending: false });
 
-    const { data: globalTermsForGallery } = await admin.from("album_access_terms_settings").select("enabled").eq("id", true).maybeSingle();
+    const { data: globalTermsForGallery, error: globalTermsError } = await admin.from("album_access_terms_settings").select("enabled").eq("id", true).maybeSingle();
+    if (globalTermsError) throw new Error("Nu am putut verifica regulile de acces.");
     const { data: albumIdsForGallery } = (events ?? []).length
       ? await admin.from("albums").select("id,event_id").in("event_id", (events ?? []).map((e:any)=>e.id))
       : { data: [] };
@@ -218,7 +219,8 @@ export const getEventGallery = createServerFn({ method: "POST" })
       .order("created_at", { ascending: true });
 
     const gatedAlbumIds = new Set<string>();
-    const { data: globalTerms } = await admin.from("album_access_terms_settings").select("enabled").eq("id", true).maybeSingle();
+    const { data: globalTerms, error: globalTermsError } = await admin.from("album_access_terms_settings").select("enabled").eq("id", true).maybeSingle();
+    if (globalTermsError) throw new Error("Nu am putut verifica regulile de acces.");
     if (globalTerms?.enabled) for (const album of albums ?? []) gatedAlbumIds.add(album.id);
     else if ((albums ?? []).length) {
       const { data: albumTerms } = await admin.from("album_access_terms_album_settings").select("album_id").in("album_id", (albums ?? []).map((a:any)=>a.id)).eq("enabled", true);
