@@ -9,7 +9,7 @@ const SIGNED_URL_TTL = 60 * 60; // 1 hour
 const tokenInput = z.object({ token: z.string().min(20).max(200) });
 
 type Ctx = {
-  admin: Awaited<typeof import("@/integrations/supabase/client.server")>["supabaseAdmin"];
+  admin: any;
   clientRow: { id: string; name: string; gallery_alias: string | null; gallery_theme: string | null };
   tokenHash: string;
 };
