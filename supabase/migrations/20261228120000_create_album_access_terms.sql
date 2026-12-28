@@ -18,7 +18,7 @@ ON CONFLICT (id) DO NOTHING;
 CREATE TABLE public.album_access_terms_versions (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   scope text NOT NULL CHECK (scope IN ('general', 'album')),
-  album_id uuid REFERENCES public.albums(id) ON DELETE RESTRICT,
+  album_id uuid,
   version_number integer NOT NULL CHECK (version_number > 0),
   body text NOT NULL CHECK (length(trim(body)) BETWEEN 1 AND 20000),
   status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published')),
@@ -77,7 +77,7 @@ CREATE INDEX album_access_sessions_client_album_idx
 
 CREATE TABLE public.album_access_history (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  album_id uuid NOT NULL REFERENCES public.albums(id) ON DELETE RESTRICT,
+  album_id uuid NOT NULL,
   client_id uuid REFERENCES public.clients(id) ON DELETE SET NULL,
   session_id uuid REFERENCES public.album_access_sessions(id) ON DELETE SET NULL,
   event_type text NOT NULL CHECK (event_type IN (
