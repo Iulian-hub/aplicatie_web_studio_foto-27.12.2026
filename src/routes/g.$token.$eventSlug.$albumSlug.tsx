@@ -177,7 +177,7 @@ function AlbumGallery() {
 
   async function startDownload(item: LightboxItem) {
     try {
-      const result = await download({ data: { token, mediaId: item.id, grant } });
+      const result = await download({ data: { token, mediaId: item.id, grant, visitorSessionToken } });
       const a = document.createElement("a");
       a.href = result.url;
       a.download = result.filename;
@@ -200,7 +200,7 @@ function AlbumGallery() {
 
     try {
       const result = await downloadAll({
-        data: { token, eventSlug, albumSlug, grant, mediaIds },
+        data: { token, eventSlug, albumSlug, grant, mediaIds, visitorSessionToken },
       });
 
       if (result.files.length === 0) {
