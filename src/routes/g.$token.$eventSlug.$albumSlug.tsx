@@ -110,9 +110,9 @@ function AlbumGallery() {
 
 
   const { data: feedback } = useQuery({
-    queryKey: ["gallery-feedback", token, eventSlug, albumSlug, grant],
+    queryKey: ["gallery-feedback", token, eventSlug, albumSlug, grant, visitorSessionToken],
     queryFn: () => fetchFeedback({ data: { token, eventSlug, albumSlug, grant, visitorSessionToken } }),
-    enabled: !!data && !data.locked,
+    enabled: !!data && !data.locked && !data.accessRequired,
     retry: false,
   });
 
@@ -130,7 +130,7 @@ function AlbumGallery() {
         },
       }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["gallery-feedback", token, eventSlug, albumSlug, grant] });
+      queryClient.invalidateQueries({ queryKey: ["gallery-feedback", token, eventSlug, albumSlug, grant, visitorSessionToken] });
       setFeedbackEditing(false);
       toast.success("Feedback-ul tău a fost salvat.");
     },
