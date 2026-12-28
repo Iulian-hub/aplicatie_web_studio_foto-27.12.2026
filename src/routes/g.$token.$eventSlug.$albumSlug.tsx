@@ -458,6 +458,7 @@ function AlbumGallery() {
             eventSlug={eventSlug}
             albumSlug={albumSlug}
             grant={grant}
+            visitorSessionToken={visitorSessionToken}
             albumTitle={data.album.title}
             eventTitle={data.event.title}
             photos={data.media.filter((m) => m.type !== "video").map((m) => ({ id: m.id, filename: m.filename, previewUrl: m.previewUrl }))}
