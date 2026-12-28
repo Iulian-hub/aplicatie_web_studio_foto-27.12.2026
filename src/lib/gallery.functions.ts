@@ -56,10 +56,15 @@ async function checkAlbumAccessTerms(
   clientId: string,
   visitorSessionToken?: string | null,
 ) {
-  const [{ data: global }, { data: albumSetting }] = await Promise.all([
+  const [globalResult, albumSettingResult] = await Promise.all([
     admin.from("album_access_terms_settings").select("enabled,current_general_version_id").eq("id", true).maybeSingle(),
     admin.from("album_access_terms_album_settings").select("enabled,current_version_id").eq("album_id", albumId).maybeSingle(),
   ]);
+  if (globalResult.error || albumSettingResult.error) throw new Error("Nu am putut verifica regulile de acces. Accesul la album a fost blocat preventiv.");
+  const global = globalResult.data;
+  const albumSetting = albumSettingResult.data;
+  if (global?.enabled && !global.current_general_version_id) throw new Error("Configurația condițiilor generale este incompletă. Accesul este blocat preventiv.");
+  if (albumSetting?.enabled && !albumSetting.current_version_id) throw new Error("Configurația condițiilor albumului este incompletă. Accesul este blocat preventiv.");
   const generalVersionId = global?.enabled ? global.current_general_version_id : null;
   const albumVersionId = albumSetting?.enabled ? albumSetting.current_version_id : null;
   if (!generalVersionId && !albumVersionId) return { required: false as const, accepted: true as const, terms: [] as any[] };
