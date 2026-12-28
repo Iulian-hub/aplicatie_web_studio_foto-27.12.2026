@@ -154,7 +154,8 @@ export const submitPublicAccessTermsDecision = createServerFn({ method: "POST" }
     albumVersionId:uuid.nullable()
   }).parse(input))
   .handler(async ({ data }) => {
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { supabaseAdmin: rawAdmin } = await import("@/integrations/supabase/client.server");
+    const supabaseAdmin = rawAdmin as any;
     const { hashClientToken } = await import("./gallery-crypto.server");
     const tokenHash = await hashClientToken(data.token);
     const { createHash } = await import("node:crypto");
