@@ -232,7 +232,8 @@ export const getEventGallery = createServerFn({ method: "POST" })
     if (globalTermsError) throw new Error("Nu am putut verifica regulile de acces.");
     if (globalTerms?.enabled) for (const album of albums ?? []) gatedAlbumIds.add(album.id);
     else if ((albums ?? []).length) {
-      const { data: albumTerms } = await admin.from("album_access_terms_album_settings").select("album_id").in("album_id", (albums ?? []).map((a:any)=>a.id)).eq("enabled", true);
+      const { data: albumTerms, error: albumTermsError } = await accessDb.from("album_access_terms_album_settings").select("album_id").in("album_id", (albums ?? []).map((a)=>a.id)).eq("enabled", true);
+      if (albumTermsError) throw new Error("Nu am putut verifica regulile de acces.");
       for (const setting of albumTerms ?? []) gatedAlbumIds.add(setting.album_id);
     }
     const coverPaths = (albums ?? []).map((a) => (a.password_hash || a.access_code_enabled || gatedAlbumIds.has(a.id)) ? null : a.cover_image);
