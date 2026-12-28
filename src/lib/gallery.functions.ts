@@ -399,7 +399,7 @@ export const getAlbumMedia = createServerFn({ method: "POST" })
 
 export const getOriginalDownloadUrl = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) =>
-    tokenInput.extend({ mediaId: z.string().uuid(), grant: z.string().nullish() }).parse(input),
+    tokenInput.extend({ mediaId: z.string().uuid(), grant: z.string().nullish(), visitorSessionToken: z.string().min(32).max(200).nullish() }).parse(input),
   )
   .handler(async ({ data }) => {
     const { admin, clientRow, tokenHash } = await resolveClient(data.token);
@@ -426,7 +426,7 @@ export const getOriginalDownloadUrl = createServerFn({ method: "POST" })
     if (!media || !album || album.events.client_id !== clientRow.id) {
       throw new Error("Not found");
     }
-    if (!album.allow_downloads) throw new Error("Downloads are disabled for this album");
+    const access = await checkAlbumAccessTerms(admin, album.id, clientRow.id, data.visitorSessionToken);\n    if (access.required && !access.accepted) throw new Error("Trebuie să accepți condițiile de acces înainte de descărcare.");\n    if (!album.allow_downloads) throw new Error("Downloads are disabled for this album");
     if ((album.password_hash || album.access_code_enabled) && !(await verifyAlbumGrant(data.grant, album.id, tokenHash))) {
       throw new Error("Album is locked");
     }
@@ -458,7 +458,7 @@ export const getAlbumDownloadUrls = createServerFn({ method: "POST" })
         eventSlug: z.string(),
         albumSlug: z.string(),
         grant: z.string().nullish(),
-        mediaIds: z.array(z.string().uuid()).max(2000).optional(),
+        mediaIds: z.array(z.string().uuid()).max(2000).optional(),\n        visitorSessionToken: z.string().min(32).max(200).nullish(),
       })
       .parse(input),
   )
