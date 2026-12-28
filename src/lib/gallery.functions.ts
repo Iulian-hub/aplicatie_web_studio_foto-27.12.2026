@@ -73,7 +73,7 @@ async function checkAlbumAccessTerms(
   if (visitorSessionToken && visitorSessionToken.length >= 32) {
     const { createHash } = await import("node:crypto");
     const sessionHash = createHash("sha256").update(visitorSessionToken, "utf8").digest("hex");
-    const { data: session } = await admin.from("album_access_sessions")
+    const { data: session } = await accessDb.from("album_access_sessions")
       .select("id,general_version_id,album_version_id")
       .eq("album_id", albumId).eq("client_id", clientId)
       .eq("session_token_hash", sessionHash).is("revoked_at", null).maybeSingle();
