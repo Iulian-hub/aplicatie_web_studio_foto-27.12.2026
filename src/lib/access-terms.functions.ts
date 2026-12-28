@@ -69,7 +69,8 @@ export const accessTermsPublish = createServerFn({ method: "POST" })
       p_actor_user_id:(context as any).userId,
       p_reason:data.reason,
     });
-    if (error || ok !== true) throw new Error("Publicarea condițiilor a eșuat.");
+    if (error) throw new Error(`Publicarea condițiilor a eșuat: ${error.message}`);
+    if (ok !== true) throw new Error("Publicarea condițiilor nu a fost confirmată de baza de date.");
     return {ok:true};
   });
 
