@@ -137,8 +137,12 @@ export const getClientGallery = createServerFn({ method: "POST" })
       .order("event_date", { ascending: false });
 
     const { data: globalTermsForGallery } = await admin.from("album_access_terms_settings").select("enabled").eq("id", true).maybeSingle();
-    const { data: albumIdsForGallery } = await admin.from("albums").select("id,event_id").in("event_id", (events ?? []).map((e:any)=>e.id));
-    const { data: albumTermsForGallery } = (albumIdsForGallery ?? []).length ? await admin.from("album_access_terms_album_settings").select("album_id").in("album_id", (albumIdsForGallery ?? []).map((a:any)=>a.id)).eq("enabled",true) : {data:[]};
+    const { data: albumIdsForGallery } = (events ?? []).length
+      ? await admin.from("albums").select("id,event_id").in("event_id", (events ?? []).map((e:any)=>e.id))
+      : { data: [] };
+    const { data: albumTermsForGallery } = (albumIdsForGallery ?? []).length
+      ? await admin.from("album_access_terms_album_settings").select("album_id").in("album_id", (albumIdsForGallery ?? []).map((a:any)=>a.id)).eq("enabled",true)
+      : {data:[]};
     const hideEventCovers = globalTermsForGallery?.enabled === true || (albumTermsForGallery ?? []).length > 0;
     const explicitCoverPaths = hideEventCovers ? [] : (events ?? []).map((e) => e.cover_image);
 
