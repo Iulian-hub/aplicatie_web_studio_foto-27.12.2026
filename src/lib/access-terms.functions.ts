@@ -1,7 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
-import { createHash, randomBytes } from "node:crypto";
 
 type AuthContext = {
   supabase: { rpc: (fn: "has_role", args: { _user_id: string; _role: "admin" }) => Promise<{ data: unknown }> };
@@ -17,11 +16,6 @@ async function adminDb(context: AuthContext) {
 
 const uuid = z.string().uuid();
 const reason = z.string().trim().min(3).max(1000);
-const scopeInput = z.discriminatedUnion("scope", [
-  z.object({ scope: z.literal("general") }),
-  z.object({ scope: z.literal("album"), albumId: uuid }),
-]);
-
 export const accessTermsAdminGet = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => z.object({ albumId: uuid.optional() }).parse(input ?? {}))
@@ -42,7 +36,6 @@ export const accessTermsAdminGet = createServerFn({ method: "GET" })
 
 export const accessTermsSaveDraft = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => scopeInput.extend ? input : input)
   .inputValidator((input: unknown) => z.object({ scope:z.enum(["general","album"]), albumId:uuid.optional(), body:z.string().trim().min(1).max(20000) }).refine(v => (v.scope === "general" && !v.albumId) || (v.scope === "album" && !!v.albumId)).parse(input))
   .handler(async ({ data, context }) => {
     const db = await adminDb(context as unknown as AuthContext);
@@ -50,6 +43,7 @@ export const accessTermsSaveDraft = createServerFn({ method: "POST" })
     const albumId = data.albumId ?? null;
     const { data: existing, error: findError } = await db.from("album_access_terms_versions").select("id,version_number").eq("scope",scope).match(scope === "album" ? {album_id:albumId} : {}).eq("status","draft").order("version_number",{ascending:false}).limit(1).maybeSingle();
     if (findError) throw new Error("Nu am putut încărca ciorna.");
+    const { createHash } = await import("node:crypto");
     const digest = createHash("sha256").update(data.body,"utf8").digest("hex");
     if (existing) {
       const { error } = await db.from("album_access_terms_versions").update({body:data.body,content_sha256:digest}).eq("id",existing.id);
@@ -163,6 +157,7 @@ export const submitPublicAccessTermsDecision = createServerFn({ method: "POST" }
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { hashClientToken } = await import("./gallery-crypto.server");
     const tokenHash = await hashClientToken(data.token);
+    const { createHash } = await import("node:crypto");
     const sessionHash = createHash("sha256").update(data.visitorSessionToken,"utf8").digest("hex");
     const { data: client } = await supabaseAdmin.from("clients").select("id").eq("token_hash",tokenHash).maybeSingle();
     if (!client) throw new Error("Gallery not found");
