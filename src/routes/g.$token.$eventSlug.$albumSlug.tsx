@@ -30,7 +30,17 @@ export const Route = createFileRoute("/g/$token/$eventSlug/$albumSlug")({
   component: AlbumGallery,
 });
 
-function accessSessionKey(token: string, eventSlug: string, albumSlug: string) {\n  return `album-access-session:${token}:${eventSlug}:${albumSlug}`;\n}\n\nfunction createVisitorSessionToken() {\n  const bytes = new Uint8Array(32);\n  crypto.getRandomValues(bytes);\n  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");\n}\n\nfunction grantKey(token: string, eventSlug: string, albumSlug: string) {
+function accessSessionKey(token: string, eventSlug: string, albumSlug: string) {
+  return `album-access-session:${token}:${eventSlug}:${albumSlug}`;
+}
+
+function createVisitorSessionToken() {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function grantKey(token: string, eventSlug: string, albumSlug: string) {
   return `album-grant:${token}:${eventSlug}:${albumSlug}`;
 }
 
@@ -71,7 +81,12 @@ function AlbumGallery() {
   const downloadAll = useServerFn(getAlbumDownloadUrls);
   const fetchFeedback = useServerFn(getAlbumFeedback);
   const saveFeedback = useServerFn(saveAlbumFeedback);
-  const [isDownloadingAll, setIsDownloadingAll] = useState(false);\n  const [visitorSessionToken, setVisitorSessionToken] = useState<string | null>(() =>\n    typeof window === "undefined" ? null : window.localStorage.getItem(accessSessionKey(token, eventSlug, albumSlug)),\n  );\n  const [accessDecision, setAccessDecision] = useState<"refused" | null>(null);\n  const [accessConfirmed, setAccessConfirmed] = useState(false);
+  const [isDownloadingAll, setIsDownloadingAll] = useState(false);
+  const [visitorSessionToken, setVisitorSessionToken] = useState<string | null>(() =>
+    typeof window === "undefined" ? null : window.localStorage.getItem(accessSessionKey(token, eventSlug, albumSlug)),
+  );
+  const [accessDecision, setAccessDecision] = useState<"refused" | null>(null);
+  const [accessConfirmed, setAccessConfirmed] = useState(false);
 
   const [grant, setGrant] = useState<string | null>(() =>
     typeof window === "undefined"
