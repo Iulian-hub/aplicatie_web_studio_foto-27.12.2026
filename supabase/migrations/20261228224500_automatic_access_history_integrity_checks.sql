@@ -1,16 +1,3 @@
-CREATE TABLE public.album_access_integrity_alerts (
-  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  album_id uuid NOT NULL,
-  first_invalid_history_id bigint,
-  detected_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-  details text NOT NULL DEFAULT 'Hash-chain verification failed'
-);
-
-ALTER TABLE public.album_access_integrity_alerts ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.album_access_integrity_alerts FROM anon, authenticated;
-GRANT ALL ON public.album_access_integrity_alerts TO service_role;
-GRANT USAGE, SELECT ON SEQUENCE public.album_access_integrity_alerts_id_seq TO service_role;
-
 CREATE OR REPLACE FUNCTION public.append_album_access_history(
   p_album_id uuid,
   p_event_type text,
