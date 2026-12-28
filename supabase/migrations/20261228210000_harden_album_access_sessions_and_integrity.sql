@@ -177,6 +177,7 @@ SET search_path = public, pg_temp
 AS $$
 DECLARE
   v_count integer;
+  v_session_ids jsonb;
 BEGIN
   IF p_actor_user_id IS NULL OR length(trim(coalesce(p_reason, ''))) = 0 THEN
     RAISE EXCEPTION 'Administrator and revocation reason are required';
@@ -190,14 +191,16 @@ BEGIN
     WHERE album_id = p_album_id AND revoked_at IS NULL
     RETURNING id
   )
-  SELECT count(*)::integer INTO v_count FROM revoked;
+  SELECT count(*)::integer, coalesce(jsonb_agg(id ORDER BY id), '[]'::jsonb)
+  INTO v_count, v_session_ids
+  FROM revoked;
 
   IF v_count > 0 THEN
     PERFORM public.append_album_access_history(
       p_album_id, 'album_sessions_revoked',
       NULL, NULL, NULL, NULL,
       p_actor_user_id, trim(p_reason),
-      jsonb_build_object('revoked_count', v_count)
+      jsonb_build_object('revoked_count', v_count, 'session_ids', v_session_ids)
     );
   END IF;
 
