@@ -63,18 +63,12 @@ export const accessTermsPublish = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => z.object({ versionId:uuid, reason }).parse(input))
   .handler(async ({ data, context }) => {
     const db = await adminDb(context as unknown as AuthContext);
-    const { data: version,error:readError } = await db.from("album_access_terms_versions").select("*").eq("id",data.versionId).maybeSingle();
-    if (readError || !version || version.status !== "draft") throw new Error("Ciorna nu mai poate fi publicată.");
-    const { error:updateError } = await db.from("album_access_terms_versions").update({status:"published",reason:data.reason,published_by:(context as any).userId,published_at:new Date().toISOString()}).eq("id",version.id);
-    if (updateError) throw new Error("Publicarea condițiilor a eșuat.");
-    if (version.scope === "general") {
-      const { error } = await db.from("album_access_terms_settings").upsert({id:true,enabled:true,current_general_version_id:version.id,updated_by:(context as any).userId,updated_at:new Date().toISOString()});
-      if (error) throw new Error("Versiunea a fost publicată, dar setarea globală nu a putut fi actualizată.");
-    } else {
-      const { error } = await db.from("album_access_terms_album_settings").upsert({album_id:version.album_id,enabled:true,current_version_id:version.id,updated_by:(context as any).userId,updated_at:new Date().toISOString()});
-      if (error) throw new Error("Versiunea a fost publicată, dar setarea albumului nu a putut fi actualizată.");
-    }
-    await db.rpc("append_album_access_history",{p_album_id:version.album_id ?? "00000000-0000-0000-0000-000000000000",p_event_type:"terms_published",p_actor_user_id:(context as any).userId,p_reason:data.reason,p_payload:{scope:version.scope,version_id:version.id,version_number:version.version_number}});
+    const { data: ok, error } = await db.rpc("publish_album_access_terms_version", {
+      p_version_id:data.versionId,
+      p_actor_user_id:(context as any).userId,
+      p_reason:data.reason,
+    });
+    if (error || ok !== true) throw new Error("Publicarea condițiilor a eșuat.");
     return {ok:true};
   });
 
@@ -188,15 +182,10 @@ export const accessTermsWithdrawCurrent = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => z.object({scope:z.enum(["global","album"]),albumId:uuid.optional(),reason}).refine(v=>(v.scope==="global"&&!v.albumId)||(v.scope==="album"&&!!v.albumId)).parse(input))
   .handler(async ({data,context}) => {
     const db=await adminDb(context as unknown as AuthContext);
-    if(data.scope==="global"){
-      const {error}=await db.from("album_access_terms_settings").update({enabled:false,updated_by:(context as any).userId,updated_at:new Date().toISOString()}).eq("id",true);
-      if(error) throw new Error("Nu am putut retrage condițiile generale.");
-      await db.rpc("append_album_access_history",{p_album_id:"00000000-0000-0000-0000-000000000000",p_event_type:"terms_withdrawn",p_actor_user_id:(context as any).userId,p_reason:data.reason,p_payload:{scope:"general"}});
-    } else {
-      const {error}=await db.from("album_access_terms_album_settings").update({enabled:false,updated_by:(context as any).userId,updated_at:new Date().toISOString()}).eq("album_id",data.albumId);
-      if(error) throw new Error("Nu am putut retrage condițiile albumului.");
-      await db.rpc("append_album_access_history",{p_album_id:data.albumId,p_event_type:"terms_withdrawn",p_actor_user_id:(context as any).userId,p_reason:data.reason,p_payload:{scope:"album"}});
-    }
+    const {data:ok,error}=await db.rpc("withdraw_album_access_terms",{
+      p_scope:data.scope,p_album_id:data.albumId??null,p_actor_user_id:(context as any).userId,p_reason:data.reason
+    });
+    if(error||ok!==true) throw new Error("Retragerea versiunii a eșuat.");
     return {ok:true};
   });
 
@@ -205,28 +194,10 @@ export const accessTermsReactivateVersion = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => z.object({versionId:uuid,reason}).parse(input))
   .handler(async ({data,context}) => {
     const db=await adminDb(context as unknown as AuthContext);
-    const {data:source,error:sourceError}=await db.from("album_access_terms_versions").select("*").eq("id",data.versionId).eq("status","published").maybeSingle();
-    if(sourceError||!source) throw new Error("Versiunea selectată nu poate fi reactivată.");
-    const {data:latest,error:latestError}=await db.from("album_access_terms_versions").select("version_number").eq("scope",source.scope).match(source.scope==="album"?{album_id:source.album_id}:{}).order("version_number",{ascending:false}).limit(1).maybeSingle();
-    if(latestError) throw new Error("Nu am putut determina următorul număr de versiune.");
-    const versionNumber=(latest?.version_number??0)+1;
-    const {createHash}=await import("node:crypto");
-    const digest=createHash("sha256").update(source.body,"utf8").digest("hex");
-    const {data:copy,error:insertError}=await db.from("album_access_terms_versions").insert({
-      scope:source.scope,album_id:source.album_id,version_number:versionNumber,body:source.body,status:"draft",
-      reason:"",content_sha256:digest,created_by:(context as any).userId
-    }).select("id").single();
-    if(insertError||!copy) throw new Error("Nu am putut crea noua versiune.");
-    const now=new Date().toISOString();
-    const {error:publishError}=await db.from("album_access_terms_versions").update({status:"published",reason:data.reason,published_by:(context as any).userId,published_at:now}).eq("id",copy.id);
-    if(publishError) throw new Error("Noua versiune nu a putut fi publicată.");
-    if(source.scope==="general"){
-      const {error}=await db.from("album_access_terms_settings").upsert({id:true,enabled:true,current_general_version_id:copy.id,updated_by:(context as any).userId,updated_at:now});
-      if(error) throw new Error("Versiunea a fost creată, dar nu a putut deveni activă.");
-    } else {
-      const {error}=await db.from("album_access_terms_album_settings").upsert({album_id:source.album_id,enabled:true,current_version_id:copy.id,updated_by:(context as any).userId,updated_at:now});
-      if(error) throw new Error("Versiunea a fost creată, dar nu a putut deveni activă.");
-    }
-    await db.rpc("append_album_access_history",{p_album_id:source.album_id??"00000000-0000-0000-0000-000000000000",p_event_type:"terms_reactivated",p_actor_user_id:(context as any).userId,p_reason:data.reason,p_payload:{scope:source.scope,source_version_id:source.id,new_version_id:copy.id,version_number:versionNumber}});
-    return {ok:true,versionId:copy.id,versionNumber};
+    const {data:rows,error}=await db.rpc("reactivate_album_access_terms_version",{
+      p_version_id:data.versionId,p_actor_user_id:(context as any).userId,p_reason:data.reason
+    });
+    if(error||!rows?.[0]) throw new Error("Reactivarea versiunii a eșuat.");
+    return {ok:true,versionId:rows[0].version_id,versionNumber:rows[0].version_number};
   });
+
