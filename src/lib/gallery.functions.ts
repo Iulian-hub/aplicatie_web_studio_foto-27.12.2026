@@ -578,6 +578,8 @@ export const getAlbumFeedback = createServerFn({ method: "POST" })
       .eq("slug", data.albumSlug)
       .maybeSingle();
     if (!album) throw new Error("Gallery not found");
+    const access = await checkAlbumAccessTerms(admin, album.id, clientRow.id, data.visitorSessionToken);
+    if (access.required && !access.accepted) throw new Error("Trebuie să accepți condițiile de acces.");
     if ((album.password_hash || album.access_code_enabled) && !(await verifyAlbumGrant(data.grant, album.id, tokenHash))) {
       throw new Error("Album is locked");
     }
@@ -598,6 +600,7 @@ export const saveAlbumFeedback = createServerFn({ method: "POST" })
       eventSlug: z.string(),
       albumSlug: z.string(),
       grant: z.string().nullish(),
+      visitorSessionToken: z.string().min(32).max(200).nullish(),
       rating: z.number().int().min(1).max(5),
       message: z.string().trim().max(2000),
     }).parse(input),
@@ -620,6 +623,8 @@ export const saveAlbumFeedback = createServerFn({ method: "POST" })
       .eq("slug", data.albumSlug)
       .maybeSingle();
     if (!album) throw new Error("Gallery not found");
+    const access = await checkAlbumAccessTerms(admin, album.id, clientRow.id, data.visitorSessionToken);
+    if (access.required && !access.accepted) throw new Error("Trebuie să accepți condițiile de acces.");
     if ((album.password_hash || album.access_code_enabled) && !(await verifyAlbumGrant(data.grant, album.id, tokenHash))) {
       throw new Error("Album is locked");
     }
@@ -653,6 +658,8 @@ export const toggleFavorite = createServerFn({ method: "POST" })
 
     const album = media?.albums as { id: string; password_hash: string | null; access_code_enabled: boolean; selection_enabled: boolean; selection_limit: number | null; events: { client_id: string } } | undefined;
     if (!album) throw new Error("Not found");
+    const access = await checkAlbumAccessTerms(admin, album.id, clientRow.id, data.visitorSessionToken);
+    if (access.required && !access.accepted) throw new Error("Trebuie să accepți condițiile de acces.");
     if ((album.password_hash || album.access_code_enabled) && !(await verifyAlbumGrant(data.grant, album.id, tokenHash))) throw new Error("Album is locked");
 
     if (data.favorite) {
@@ -709,6 +716,7 @@ export const submitPhysicalAlbumOrder = createServerFn({ method: "POST" })
     eventSlug: z.string().min(1).max(200),
     albumSlug: z.string().min(1).max(200),
     grant: z.string().nullish(),
+    visitorSessionToken: z.string().min(32).max(200).nullish(),
     fullName: z.string().trim().min(2).max(160),
     email: z.string().trim().email().max(254),
     phone: z.string().trim().max(40).default(""),
@@ -726,6 +734,8 @@ export const submitPhysicalAlbumOrder = createServerFn({ method: "POST" })
       .select("id,slug,title,password_hash,access_code_enabled")
       .eq("event_id", event.id).eq("slug", data.albumSlug).maybeSingle();
     if (albumError || !album) throw new Error("Albumul privat nu a fost găsit.");
+    const access = await checkAlbumAccessTerms(admin, album.id, clientRow.id, data.visitorSessionToken);
+    if (access.required && !access.accepted) throw new Error("Trebuie să accepți condițiile de acces.");
     if ((album.password_hash || album.access_code_enabled) && !(await verifyAlbumGrant(data.grant, album.id, tokenHash))) {
       throw new Error("Introdu parola albumului înainte de a trimite comanda.");
     }
