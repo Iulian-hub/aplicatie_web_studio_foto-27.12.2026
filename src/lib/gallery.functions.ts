@@ -226,22 +226,16 @@ export const getEventGallery = createServerFn({ method: "POST" })
       .order("sort_order", { ascending: true })
       .order("created_at", { ascending: true });
 
-    const gatedAlbumIds = new Set<string>();
-    const accessDb = admin as any;
-    const { data: globalTerms, error: globalTermsError } = await accessDb.from("album_access_terms_settings").select("enabled").eq("id", true).maybeSingle();
-    if (globalTermsError) throw new Error("Nu am putut verifica regulile de acces.");
-    if (globalTerms?.enabled) for (const album of albums ?? []) gatedAlbumIds.add(album.id);
-    else if ((albums ?? []).length) {
-      const { data: albumTerms, error: albumTermsError } = await accessDb.from("album_access_terms_album_settings").select("album_id").in("album_id", (albums ?? []).map((a)=>a.id)).eq("enabled", true);
-      if (albumTermsError) throw new Error("Nu am putut verifica regulile de acces.");
-      for (const setting of albumTerms ?? []) gatedAlbumIds.add(setting.album_id);
-    }
-    const coverPaths = (albums ?? []).map((a) => (a.password_hash || a.access_code_enabled || gatedAlbumIds.has(a.id)) ? null : a.cover_image);
+    // Album-card thumbnails are public previews for visitors who already possess
+    // the private gallery link. They remain visible regardless of album password,
+    // access code, or access-terms decision; the album content stays protected by
+    // getAlbumMedia and the other server-side authorization checks.
+    const coverPaths = (albums ?? []).map((a) => a.cover_image);
 
     // If an album has no explicit cover, use its first photo thumbnail.
     const fallbackMedia = await Promise.all(
       (albums ?? []).map(async (a) => {
-        if (a.password_hash || a.access_code_enabled || gatedAlbumIds.has(a.id) || a.cover_image) return null;
+        if (a.cover_image) return null;
         const { data: first } = await admin
           .from("media")
           .select("thumbnail_file_path")
