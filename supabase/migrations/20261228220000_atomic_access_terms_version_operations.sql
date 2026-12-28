@@ -82,7 +82,7 @@ BEGIN
 
   IF p_scope = 'general' THEN
     UPDATE public.album_access_terms_settings
-    SET enabled = false, updated_by = p_actor_user_id, updated_at = clock_timestamp()
+    SET enabled = false, current_general_version_id = NULL, updated_by = p_actor_user_id, updated_at = clock_timestamp()
     WHERE id = true;
     PERFORM public.append_album_access_history(
       '00000000-0000-0000-0000-000000000000'::uuid, 'terms_withdrawn',
@@ -92,7 +92,7 @@ BEGIN
   ELSE
     IF p_album_id IS NULL THEN RAISE EXCEPTION 'Album is required'; END IF;
     UPDATE public.album_access_terms_album_settings
-    SET enabled = false, updated_by = p_actor_user_id, updated_at = clock_timestamp()
+    SET enabled = false, current_version_id = NULL, updated_by = p_actor_user_id, updated_at = clock_timestamp()
     WHERE album_id = p_album_id;
     PERFORM public.append_album_access_history(
       p_album_id, 'terms_withdrawn', NULL, NULL, NULL, NULL,
