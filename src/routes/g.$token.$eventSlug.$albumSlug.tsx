@@ -157,7 +157,7 @@ function AlbumGallery() {
 
   const favoriteMutation = useMutation({
     mutationFn: (v: { mediaId: string; favorite: boolean }) =>
-      favorite({ data: { token, mediaId: v.mediaId, favorite: v.favorite, grant } }),
+      favorite({ data: { token, mediaId: v.mediaId, favorite: v.favorite, grant, visitorSessionToken } }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey }),
     onError: (error) => toast.error(error instanceof Error ? error.message : "Selecția ta nu a putut fi salvată."),
   });
