@@ -14,13 +14,14 @@ export const Route = createFileRoute("/_authenticated/admin/crm/")({
   head: () => ({ meta: [{ title: "Relații cu clienții — TehnoBootStudio" }, { name: "robots", content: "noindex" }] }),
   component: CrmContacts,
 });
+type CrmContactSummary = { id:string; full_name:string; email:string|null; phone:string|null; relationship_status:string; completedRequests:number; loyaltyScore:number };
 const labels:Record<string,string>={new:"Nou",in_discussion:"În discuție",active_client:"Client activ",recurring_client:"Client recurent",archived:"Arhivat"};
 
 function CrmContacts() {
   const qc=useQueryClient(), fetchContacts=useServerFn(crmListContacts), createContact=useServerFn(crmCreateContact);
   const [search,setSearch]=useState(""),[status,setStatus]=useState("all"),[showForm,setShowForm]=useState(false);
   const [form,setForm]=useState({fullName:"",email:"",phone:"",age:""});
-  const {data:contacts,isLoading,error}=useQuery({queryKey:["admin","crm","contacts",search,status],queryFn:()=>fetchContacts({data:{search,status:status as "all"|"new"|"in_discussion"|"active_client"|"recurring_client"|"archived"}})});
+  const {data:contacts,isLoading,error}=useQuery<CrmContactSummary[]>({queryKey:["admin","crm","contacts",search,status],queryFn:()=>fetchContacts({data:{search,status:status as "all"|"new"|"in_discussion"|"active_client"|"recurring_client"|"archived"}})});
   const create=useMutation({mutationFn:()=>createContact({data:{fullName:form.fullName,email:form.email,phone:form.phone,age:form.age?Number(form.age):null}}),onSuccess:async()=>{setForm({fullName:"",email:"",phone:"",age:""});setShowForm(false);await qc.invalidateQueries({queryKey:["admin","crm","contacts"]});toast.success("Profilul a fost creat.");},onError:(e:Error)=>toast.error(e.message)});
   const total=contacts?.length??0,converted=contacts?.filter(c=>c.completedRequests>0).length??0,pending=contacts?.filter(c=>["new","in_discussion"].includes(c.relationship_status)).length??0;
   return <AdminShell>
