@@ -15,7 +15,7 @@ BEGIN
   END IF;
 
   EXECUTE format(
-    'ALTER FUNCTION public.append_album_access_history(uuid, uuid, uuid, uuid, uuid, uuid, uuid, text, jsonb) SET search_path = public, %I, pg_temp',
+    'ALTER FUNCTION public.append_album_access_history(uuid, text, uuid, uuid, uuid, uuid, uuid, text, jsonb) SET search_path = public, %I, pg_temp',
     v_pgcrypto_schema
   );
   EXECUTE format(
