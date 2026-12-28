@@ -169,7 +169,8 @@ function AlbumDetail() {
     onError: () => toast.error("Șterge mai întâi fotografiile acestuia"),
   });
 
-  const visiblePhotos = showSelectedOnly ? (photos ?? []).filter((p) => p.favorite) : (photos ?? []);\n
+  const visiblePhotos = showSelectedOnly ? (photos ?? []).filter((p) => p.favorite) : (photos ?? []);
+
   const fetchAccessTerms = useServerFn(accessTermsAdminGet);
   const saveAccessDraft = useServerFn(accessTermsSaveDraft);
   const publishAccessTerms = useServerFn(accessTermsPublish);
@@ -243,7 +244,8 @@ function AlbumDetail() {
         </div>
         <div><div className="mb-3 flex items-center justify-between gap-3"><h3 className="text-sm font-semibold">Sesiuni vizitatori</h3><span className="text-xs text-muted-foreground">{(accessTerms?.sessions??[]).filter((s:any)=>!s.revoked_at).length} active</span></div><div className="space-y-2">{(accessTerms?.sessions??[]).map((s:any)=><div key={s.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 p-3"><div><p className="font-mono text-xs">{s.id}</p><p className="text-xs text-muted-foreground">Acceptat: {new Date(s.accepted_at).toLocaleString()} · {s.revoked_at?"Revocată":"Activă"}</p><p className="text-xs text-muted-foreground">Versiuni: {s.general_version_id??"—"} / {s.album_version_id??"—"}</p></div>{!s.revoked_at?<Button size="sm" variant="destructive" disabled={!termsReason.trim()||revokeOneMutation.isPending} onClick={()=>{if(window.confirm("Revoci această sesiune?"))revokeOneMutation.mutate(s.id);}}>Revocă</Button>:null}</div>)}</div></div>
       </section>
-\n      <section className="overflow-hidden rounded-3xl border border-border/70 bg-card shadow-[0_18px_60px_-40px_hsl(var(--foreground)/0.25)]"><div className="border-b border-border/60 bg-muted/20 px-6 py-5"><p className="text-[10px] font-medium uppercase tracking-[0.24em] text-muted-foreground">Spațiul albumului</p><p className="mt-1 text-sm text-muted-foreground">Controlează livrarea, selecția, accesul și verificarea dintr-un singur loc.</p></div><div className="grid gap-6 p-6 sm:grid-cols-2">
+
+      <section className="overflow-hidden rounded-3xl border border-border/70 bg-card shadow-[0_18px_60px_-40px_hsl(var(--foreground)/0.25)]"><div className="border-b border-border/60 bg-muted/20 px-6 py-5"><p className="text-[10px] font-medium uppercase tracking-[0.24em] text-muted-foreground">Spațiul albumului</p><p className="mt-1 text-sm text-muted-foreground">Controlează livrarea, selecția, accesul și verificarea dintr-un singur loc.</p></div><div className="grid gap-6 p-6 sm:grid-cols-2">
         <div className="space-y-2 sm:col-span-2">
           <Label htmlFor="status">Starea albumului</Label>
           <select
