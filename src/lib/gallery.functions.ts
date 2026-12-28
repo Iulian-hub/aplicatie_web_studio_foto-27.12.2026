@@ -558,7 +558,7 @@ export const getAlbumDownloadUrls = createServerFn({ method: "POST" })
 
 export const getAlbumFeedback = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) =>
-    tokenInput.extend({ eventSlug: z.string(), albumSlug: z.string(), grant: z.string().nullish() }).parse(input),
+    tokenInput.extend({ eventSlug: z.string(), albumSlug: z.string(), grant: z.string().nullish(), visitorSessionToken: z.string().min(32).max(200).nullish() }).parse(input),
   )
   .handler(async ({ data }) => {
     const { admin, clientRow, tokenHash } = await resolveClient(data.token);
@@ -637,7 +637,7 @@ export const saveAlbumFeedback = createServerFn({ method: "POST" })
 
 export const toggleFavorite = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) =>
-    tokenInput.extend({ mediaId: z.string().uuid(), favorite: z.boolean(), grant: z.string().nullish() }).parse(input),
+    tokenInput.extend({ mediaId: z.string().uuid(), favorite: z.boolean(), grant: z.string().nullish(), visitorSessionToken: z.string().min(32).max(200).nullish() }).parse(input),
   )
   .handler(async ({ data }) => {
     const { admin, clientRow, tokenHash } = await resolveClient(data.token);
