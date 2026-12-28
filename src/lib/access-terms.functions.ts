@@ -112,9 +112,20 @@ export const accessTermsVerifyHistory = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => z.object({ albumId:uuid }).parse(input))
   .handler(async ({ data, context }) => {
     const db = await adminDb(context as unknown as AuthContext);
-    const { data: result,error } = await db.rpc("verify_album_access_history",{p_album_id:data.albumId});
-    if (error) throw new Error("Verificarea integrității a eșuat.");
-    return result?.[0] ?? {is_valid:false,checked_count:0,first_invalid_id:null};
+    const [albumResult,globalResult] = await Promise.all([
+      db.rpc("verify_album_access_history",{p_album_id:data.albumId}),
+      db.rpc("verify_album_access_history",{p_album_id:"00000000-0000-0000-0000-000000000000"}),
+    ]);
+    if(albumResult.error||globalResult.error) throw new Error("Verificarea integrității a eșuat.");
+    const album=albumResult.data?.[0]??{is_valid:true,checked_count:0,first_invalid_id:null};
+    const global=globalResult.data?.[0]??{is_valid:true,checked_count:0,first_invalid_id:null};
+    return {
+      is_valid:album.is_valid&&global.is_valid,
+      checked_count:Number(album.checked_count??0)+Number(global.checked_count??0),
+      first_invalid_id:album.first_invalid_id??global.first_invalid_id??null,
+      album_is_valid:album.is_valid,
+      global_is_valid:global.is_valid,
+    };
   });
 
 export const getPublicAccessTerms = createServerFn({ method: "POST" })
