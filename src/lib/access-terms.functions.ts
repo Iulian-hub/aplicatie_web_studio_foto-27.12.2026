@@ -27,7 +27,7 @@ export const accessTermsAdminGet = createServerFn({ method: "GET" })
       data.albumId ? db.from("album_access_terms_album_settings").select("*").eq("album_id",data.albumId).maybeSingle() : Promise.resolve({data:null,error:null}),
       data.albumId ? db.from("album_access_terms_versions").select("id,scope,album_id,version_number,body,status,reason,content_sha256,created_by,created_at,published_by,published_at").eq("album_id",data.albumId).order("version_number",{ascending:false}).limit(100) : Promise.resolve({data:[],error:null}),
       data.albumId ? db.from("album_access_sessions").select("id,client_id,accepted_at,revoked_at,general_version_id,album_version_id,revocation_reason").eq("album_id",data.albumId).order("accepted_at",{ascending:false}).limit(500) : Promise.resolve({data:[],error:null}),
-      data.albumId ? db.from("album_access_history").select("*").eq("album_id",data.albumId).order("occurred_at",{ascending:false}).limit(500) : Promise.resolve({data:[],error:null}),
+      data.albumId ? db.from("album_access_history").select("*").in("album_id",[data.albumId,"00000000-0000-0000-0000-000000000000"]).order("occurred_at",{ascending:false}).limit(500) : Promise.resolve({data:[],error:null}),
     ]);
     for (const result of [settings,general,albumSettings,albumVersions,sessions,history]) if (result.error) throw new Error("Nu am putut încărca administrarea condițiilor.");
     const drafts = [...(general.data ?? []), ...(albumVersions.data ?? [])].filter((v:any) => v.status === "draft");
