@@ -47,6 +47,10 @@ BEGIN
   END IF;
   SELECT * INTO v_contact FROM public.crm_contacts WHERE id=p_contact_id;
   IF NOT FOUND THEN RAISE EXCEPTION 'Clientul selectat nu există.'; END IF;
+  IF p_replaces_id IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM public.payment_certificates
+    WHERE id=p_replaces_id AND contact_id=p_contact_id AND status='cancelled' AND reissued_as_id IS NULL
+  ) THEN RAISE EXCEPTION 'Adeverința anulată nu poate fi reemisă sau nu aparține clientului.'; END IF;
   SELECT * INTO v_issuer FROM public.payment_issuer_settings WHERE id=true;
   IF NOT FOUND OR length(trim(coalesce(v_issuer.issuer_snapshot->>'name','')))=0
      OR length(trim(coalesce(v_issuer.issuer_snapshot->>'address','')))=0 THEN
@@ -89,6 +93,10 @@ BEGIN
     v_total,coalesce(v_methods,'[]'::jsonb),coalesce(p_include_signature,false),
     coalesce(p_include_stamp,false),coalesce(p_client_signature_line,false),p_actor,p_replaces_id
   ) RETURNING * INTO v_certificate;
+
+  IF p_replaces_id IS NOT NULL THEN
+    UPDATE public.payment_certificates SET reissued_as_id=v_certificate.id WHERE id=p_replaces_id;
+  END IF;
 
   INSERT INTO public.payment_certificate_payments(certificate_id,payment_id,amount_applied,is_active)
   SELECT v_certificate.id,p.id,p.amount,true
