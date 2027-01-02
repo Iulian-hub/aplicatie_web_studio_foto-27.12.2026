@@ -132,13 +132,13 @@ RETURNS trigger LANGUAGE plpgsql SET search_path = public AS $$
 DECLARE v_old_date date;v_new_date date;
 BEGIN
   IF TG_OP<>'INSERT' AND OLD.method='cash' THEN
-    v_old_date:=OLD.(paid_at AT TIME ZONE 'Europe/Bucharest')::date;
+    v_old_date:=(OLD.paid_at AT TIME ZONE 'Europe/Bucharest')::date;
     IF EXISTS(SELECT 1 FROM public.payment_cash_closings WHERE business_date=v_old_date) THEN
       RAISE EXCEPTION 'Ziua de numerar este închisă. Corectarea se face printr-o operațiune distinctă.';
     END IF;
   END IF;
   IF TG_OP<>'DELETE' AND NEW.method='cash' THEN
-    v_new_date:=NEW.(paid_at AT TIME ZONE 'Europe/Bucharest')::date;
+    v_new_date:=(NEW.paid_at AT TIME ZONE 'Europe/Bucharest')::date;
     IF EXISTS(SELECT 1 FROM public.payment_cash_closings WHERE business_date=v_new_date) THEN
       RAISE EXCEPTION 'Ziua de numerar este închisă. Corectarea se face printr-o operațiune distinctă.';
     END IF;
@@ -157,13 +157,13 @@ RETURNS trigger LANGUAGE plpgsql SET search_path = public AS $$
 DECLARE v_old_date date;v_new_date date;
 BEGIN
   IF TG_OP<>'INSERT' AND OLD.method='cash' THEN
-    v_old_date:=OLD.(refunded_at AT TIME ZONE 'Europe/Bucharest')::date;
+    v_old_date:=(OLD.refunded_at AT TIME ZONE 'Europe/Bucharest')::date;
     IF EXISTS(SELECT 1 FROM public.payment_cash_closings WHERE business_date=v_old_date) THEN
       RAISE EXCEPTION 'Ziua de numerar este închisă. Corectarea se face printr-o operațiune distinctă.';
     END IF;
   END IF;
   IF TG_OP<>'DELETE' AND NEW.method='cash' THEN
-    v_new_date:=NEW.(refunded_at AT TIME ZONE 'Europe/Bucharest')::date;
+    v_new_date:=(NEW.refunded_at AT TIME ZONE 'Europe/Bucharest')::date;
     IF EXISTS(SELECT 1 FROM public.payment_cash_closings WHERE business_date=v_new_date) THEN
       RAISE EXCEPTION 'Ziua de numerar este închisă. Corectarea se face printr-o operațiune distinctă.';
     END IF;
@@ -181,13 +181,13 @@ CREATE OR REPLACE FUNCTION public.guard_closed_cash_adjustment_mutation()
 RETURNS trigger LANGUAGE plpgsql SET search_path = public AS $$
 DECLARE v_source uuid;v_created date;
 BEGIN
-  IF TG_OP<>'INSERT' THEN v_source:=OLD.source_id;v_created:=OLD.(created_at AT TIME ZONE 'Europe/Bucharest')::date;
+  IF TG_OP<>'INSERT' THEN v_source:=OLD.source_id;v_created:=(OLD.created_at AT TIME ZONE 'Europe/Bucharest')::date;
     IF EXISTS(SELECT 1 FROM public.payment_sources WHERE id=v_source AND source_type='cashbox')
        AND EXISTS(SELECT 1 FROM public.payment_cash_closings WHERE business_date=v_created) THEN
       RAISE EXCEPTION 'Ziua de numerar este închisă. Folosește o corecție distinctă.';
     END IF;
   END IF;
-  IF TG_OP<>'DELETE' THEN v_source:=NEW.source_id;v_created:=NEW.(created_at AT TIME ZONE 'Europe/Bucharest')::date;
+  IF TG_OP<>'DELETE' THEN v_source:=NEW.source_id;v_created:=(NEW.created_at AT TIME ZONE 'Europe/Bucharest')::date;
     IF EXISTS(SELECT 1 FROM public.payment_sources WHERE id=v_source AND source_type='cashbox')
        AND EXISTS(SELECT 1 FROM public.payment_cash_closings WHERE business_date=v_created) THEN
       RAISE EXCEPTION 'Ziua de numerar este închisă. Folosește o corecție distinctă.';
