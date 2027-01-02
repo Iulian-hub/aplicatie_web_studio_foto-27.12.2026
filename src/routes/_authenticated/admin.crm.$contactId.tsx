@@ -21,7 +21,8 @@ function CrmContactDetail(){
  const {data,isLoading,error}=useQuery({queryKey:["admin","crm","contact",contactId],queryFn:()=>get({data:{contactId}})});
  const [profile,setProfile]=useState({fullName:"",email:"",phone:"",age:"",paymentCertificateSeries:"",paymentCertificateNumber:"",relationshipStatus:"new"});
  const [request,setRequest]=useState({serviceType:"",description:"",estimatedAmount:""});
- const [history,setHistory]=useState({category:"communication",sentiment:"neutral",title:"",description:""}),[note,setNote]=useState("");\n const [amountChangeReasons,setAmountChangeReasons]=useState<Record<string,string>>({});
+ const [history,setHistory]=useState({category:"communication",sentiment:"neutral",title:"",description:""}),[note,setNote]=useState("");
+ const [amountChangeReasons,setAmountChangeReasons]=useState<Record<string,string>>({});
  useEffect(()=>{if(data?.contact)setProfile({fullName:data.contact.full_name,email:data.contact.email??"",phone:data.contact.phone??"",age:data.contact.age?String(data.contact.age):"",paymentCertificateSeries:data.contact.payment_certificate_series??"",paymentCertificateNumber:data.contact.payment_certificate_number??"",relationshipStatus:data.contact.relationship_status});},[data?.contact]);
  const refresh=async()=>{await Promise.all([qc.invalidateQueries({queryKey:["admin","crm","contact",contactId]}),qc.invalidateQueries({queryKey:["admin","crm","contacts"]})]);};
  const save=useMutation({mutationFn:()=>update({data:{contactId,fullName:profile.fullName,email:profile.email,phone:profile.phone,age:profile.age?Number(profile.age):null,paymentCertificateSeries:profile.paymentCertificateSeries,paymentCertificateNumber:profile.paymentCertificateNumber,relationshipStatus:profile.relationshipStatus as "new"|"in_discussion"|"active_client"|"recurring_client"|"archived"}}),onSuccess:async()=>{await refresh();toast.success("Profil actualizat.");},onError:(e:Error)=>toast.error(e.message)});
