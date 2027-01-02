@@ -168,7 +168,10 @@ export const paymentCashSummary = createServerFn({ method: "GET" })
     const db=await getPaymentAdminDb(context as unknown as AuthContext);
     const {data:summary,error}=await db.rpc("get_payment_cash_summary",{p_business_date:data.businessDate});
     if(error||!summary)throw new Error(error?.message??"Registrul de numerar nu este disponibil.");
-    return summary as {business_date:string;is_closed:boolean;opening_balance?:number;cash_received?:number;cash_refunded?:number;cash_adjustments?:number;theoretical_amount:number;counted_amount?:number;difference_amount?:number;difference_reason?:string;closed_at?:string};
+    const {data:corrections, error:correctionError}=await db.from("payment_cash_closing_adjustments")
+      .select("id,direction,amount,reason,created_at,created_by").eq("business_date",data.businessDate).order("created_at",{ascending:false});
+    if(correctionError)throw new Error("Nu am putut încărca istoricul corecțiilor de numerar.");
+    return {...summary,corrections:corrections??[]} as {business_date:string;is_closed:boolean;opening_balance?:number;cash_received?:number;cash_refunded?:number;cash_adjustments?:number;theoretical_amount:number;counted_amount?:number;difference_amount?:number;difference_reason?:string;closed_at?:string;corrections:any[]};
   });
 
 export const paymentCloseCashDay = createServerFn({ method: "POST" })
