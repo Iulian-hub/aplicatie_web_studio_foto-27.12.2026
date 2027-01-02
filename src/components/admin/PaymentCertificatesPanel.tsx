@@ -6,6 +6,7 @@ import { QRCodeCanvas } from "qrcode.react";
 import { jsPDF } from "jspdf";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { PaymentCertificateTemplateEditor } from "@/components/admin/PaymentCertificateTemplateEditor";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -182,6 +183,7 @@ export function PaymentCertificatesPanel() {
   return <div className="mt-8 space-y-6">
     <section className="rounded-2xl border border-border bg-card p-5">
       <h2 className="font-serif text-2xl">Datele emitentului</h2>
+      <div className="mt-3"><PaymentCertificateTemplateEditor /></div>
       <p className="mt-1 text-sm text-muted-foreground">Aceste informații sunt copiate în fiecare adeverință la momentul emiterii.</p>
       <form className="mt-4 grid gap-3 sm:grid-cols-2" onSubmit={e=>{e.preventDefault();saveSettings.mutate();}}>
         <div className="space-y-1"><Label>Nume emitent *</Label><Input required value={issuer.name} onChange={e=>setIssuer({...issuer,name:e.target.value})}/></div>
