@@ -39,33 +39,48 @@ BEGIN
    WHERE business_date<p_business_date ORDER BY business_date DESC LIMIT 1;
   IF FOUND THEN
     v_opening:=v_previous.counted_amount;
-    SELECT coalesce(sum(CASE WHEN direction='cash_in' THEN amount ELSE -amount END),0)
-      INTO v_corrections
-      FROM public.payment_cash_closing_adjustments
-      WHERE created_at>v_previous.closed_at AND business_date<=p_business_date;
-    v_opening:=v_opening+v_corrections;
-  ELSE
     SELECT coalesce(sum(amount),0) INTO v_payments
-      FROM public.financial_payments WHERE method='cash' AND paid_at::date<p_business_date;
+      FROM public.financial_payments
+      WHERE method='cash' AND (paid_at AT TIME ZONE 'Europe/Bucharest')::date>v_previous.business_date
+        AND (paid_at AT TIME ZONE 'Europe/Bucharest')::date<p_business_date;
     SELECT coalesce(sum(amount),0) INTO v_refunds
-      FROM public.financial_refunds WHERE method='cash' AND status='completed' AND refunded_at::date<p_business_date;
+      FROM public.financial_refunds
+      WHERE method='cash' AND status='completed'
+        AND (refunded_at AT TIME ZONE 'Europe/Bucharest')::date>v_previous.business_date
+        AND (refunded_at AT TIME ZONE 'Europe/Bucharest')::date<p_business_date;
     SELECT coalesce(sum(CASE WHEN a.direction='cash_in' THEN a.amount WHEN a.direction='cash_out' THEN -a.amount ELSE 0 END),0)
       INTO v_adjustments
       FROM public.financial_adjustments a
       LEFT JOIN public.payment_sources s ON s.id=a.source_id
-      WHERE s.source_type='cashbox' AND a.created_at::date<p_business_date;
+      WHERE s.source_type='cashbox' AND (a.created_at AT TIME ZONE 'Europe/Bucharest')::date>v_previous.business_date
+        AND (a.created_at AT TIME ZONE 'Europe/Bucharest')::date<p_business_date;
+    SELECT coalesce(sum(CASE WHEN direction='cash_in' THEN amount ELSE -amount END),0)
+      INTO v_corrections
+      FROM public.payment_cash_closing_adjustments
+      WHERE created_at>v_previous.closed_at AND business_date<=p_business_date;
+    v_opening:=v_opening+v_payments-v_refunds+v_adjustments+v_corrections;
+  ELSE
+    SELECT coalesce(sum(amount),0) INTO v_payments
+      FROM public.financial_payments WHERE method='cash' AND (paid_at AT TIME ZONE 'Europe/Bucharest')::date<p_business_date;
+    SELECT coalesce(sum(amount),0) INTO v_refunds
+      FROM public.financial_refunds WHERE method='cash' AND status='completed' AND (refunded_at AT TIME ZONE 'Europe/Bucharest')::date<p_business_date;
+    SELECT coalesce(sum(CASE WHEN a.direction='cash_in' THEN a.amount WHEN a.direction='cash_out' THEN -a.amount ELSE 0 END),0)
+      INTO v_adjustments
+      FROM public.financial_adjustments a
+      LEFT JOIN public.payment_sources s ON s.id=a.source_id
+      WHERE s.source_type='cashbox' AND a.(created_at AT TIME ZONE 'Europe/Bucharest')::date<p_business_date;
     v_opening:=v_payments-v_refunds+v_adjustments;
   END IF;
 
   SELECT coalesce(sum(amount),0) INTO v_payments
-    FROM public.financial_payments WHERE method='cash' AND paid_at::date=p_business_date;
+    FROM public.financial_payments WHERE method='cash' AND (paid_at AT TIME ZONE 'Europe/Bucharest')::date=p_business_date;
   SELECT coalesce(sum(amount),0) INTO v_refunds
-    FROM public.financial_refunds WHERE method='cash' AND status='completed' AND refunded_at::date=p_business_date;
+    FROM public.financial_refunds WHERE method='cash' AND status='completed' AND (refunded_at AT TIME ZONE 'Europe/Bucharest')::date=p_business_date;
   SELECT coalesce(sum(CASE WHEN a.direction='cash_in' THEN a.amount WHEN a.direction='cash_out' THEN -a.amount ELSE 0 END),0)
     INTO v_adjustments
     FROM public.financial_adjustments a
     LEFT JOIN public.payment_sources s ON s.id=a.source_id
-    WHERE s.source_type='cashbox' AND a.created_at::date=p_business_date;
+    WHERE s.source_type='cashbox' AND a.(created_at AT TIME ZONE 'Europe/Bucharest')::date=p_business_date;
 
   v_theoretical:=v_opening+v_payments-v_refunds+v_adjustments;
   RETURN jsonb_build_object('business_date',p_business_date,'is_closed',false,
@@ -117,13 +132,13 @@ RETURNS trigger LANGUAGE plpgsql SET search_path = public AS $$
 DECLARE v_old_date date;v_new_date date;
 BEGIN
   IF TG_OP<>'INSERT' AND OLD.method='cash' THEN
-    v_old_date:=OLD.paid_at::date;
+    v_old_date:=OLD.(paid_at AT TIME ZONE 'Europe/Bucharest')::date;
     IF EXISTS(SELECT 1 FROM public.payment_cash_closings WHERE business_date=v_old_date) THEN
       RAISE EXCEPTION 'Ziua de numerar este închisă. Corectarea se face printr-o operațiune distinctă.';
     END IF;
   END IF;
   IF TG_OP<>'DELETE' AND NEW.method='cash' THEN
-    v_new_date:=NEW.paid_at::date;
+    v_new_date:=NEW.(paid_at AT TIME ZONE 'Europe/Bucharest')::date;
     IF EXISTS(SELECT 1 FROM public.payment_cash_closings WHERE business_date=v_new_date) THEN
       RAISE EXCEPTION 'Ziua de numerar este închisă. Corectarea se face printr-o operațiune distinctă.';
     END IF;
@@ -142,13 +157,13 @@ RETURNS trigger LANGUAGE plpgsql SET search_path = public AS $$
 DECLARE v_old_date date;v_new_date date;
 BEGIN
   IF TG_OP<>'INSERT' AND OLD.method='cash' THEN
-    v_old_date:=OLD.refunded_at::date;
+    v_old_date:=OLD.(refunded_at AT TIME ZONE 'Europe/Bucharest')::date;
     IF EXISTS(SELECT 1 FROM public.payment_cash_closings WHERE business_date=v_old_date) THEN
       RAISE EXCEPTION 'Ziua de numerar este închisă. Corectarea se face printr-o operațiune distinctă.';
     END IF;
   END IF;
   IF TG_OP<>'DELETE' AND NEW.method='cash' THEN
-    v_new_date:=NEW.refunded_at::date;
+    v_new_date:=NEW.(refunded_at AT TIME ZONE 'Europe/Bucharest')::date;
     IF EXISTS(SELECT 1 FROM public.payment_cash_closings WHERE business_date=v_new_date) THEN
       RAISE EXCEPTION 'Ziua de numerar este închisă. Corectarea se face printr-o operațiune distinctă.';
     END IF;
@@ -166,13 +181,13 @@ CREATE OR REPLACE FUNCTION public.guard_closed_cash_adjustment_mutation()
 RETURNS trigger LANGUAGE plpgsql SET search_path = public AS $$
 DECLARE v_source uuid;v_created date;
 BEGIN
-  IF TG_OP<>'INSERT' THEN v_source:=OLD.source_id;v_created:=OLD.created_at::date;
+  IF TG_OP<>'INSERT' THEN v_source:=OLD.source_id;v_created:=OLD.(created_at AT TIME ZONE 'Europe/Bucharest')::date;
     IF EXISTS(SELECT 1 FROM public.payment_sources WHERE id=v_source AND source_type='cashbox')
        AND EXISTS(SELECT 1 FROM public.payment_cash_closings WHERE business_date=v_created) THEN
       RAISE EXCEPTION 'Ziua de numerar este închisă. Folosește o corecție distinctă.';
     END IF;
   END IF;
-  IF TG_OP<>'DELETE' THEN v_source:=NEW.source_id;v_created:=NEW.created_at::date;
+  IF TG_OP<>'DELETE' THEN v_source:=NEW.source_id;v_created:=NEW.(created_at AT TIME ZONE 'Europe/Bucharest')::date;
     IF EXISTS(SELECT 1 FROM public.payment_sources WHERE id=v_source AND source_type='cashbox')
        AND EXISTS(SELECT 1 FROM public.payment_cash_closings WHERE business_date=v_created) THEN
       RAISE EXCEPTION 'Ziua de numerar este închisă. Folosește o corecție distinctă.';
