@@ -54,14 +54,32 @@ export const paymentDashboard = createServerFn({ method: "GET" })
     if (payments.error || refunds.error || sources.error || orders.error || adjustments.error || contacts.error) throw new Error("Nu am putut încărca registrul financiar.");
     const refundedByPayment = new Map<string, number>();
     for (const refund of refunds.data ?? []) if (refund.status === "completed") refundedByPayment.set(refund.payment_id, (refundedByPayment.get(refund.payment_id) ?? 0) + Number(refund.amount));
+    const netPaidByRequest = new Map<string,number>();
+    for (const payment of payments.data ?? []) {
+      if (!payment.request_id) continue;
+      const net= Math.max(0,Number(payment.amount)-(refundedByPayment.get(payment.id)??0));
+      netPaidByRequest.set(payment.request_id,(netPaidByRequest.get(payment.request_id)??0)+net);
+    }
     const received = (payments.data ?? []).reduce((s: number, p: any) => s + Number(p.amount), 0);
     const refunded = (refunds.data ?? []).filter((r: any) => r.status === "completed").reduce((s: number, r: any) => s + Number(r.amount), 0);
-    const serviceValue = (orders.data ?? []).reduce((s: number, o: any) => s + Number(o.final_amount ?? 0), 0);
+    const ordersWithFinancialStatus=(orders.data??[]).map((order:any)=>{
+      const netPaid=netPaidByRequest.get(order.id)??0;
+      const hasValue=order.final_amount!==null;
+      const value=hasValue?Number(order.final_amount):0;
+      const outstanding=hasValue?Math.max(0,value-netPaid):0;
+      const excess=hasValue?Math.max(0,netPaid-value):0;
+      const financialStatus=!hasValue?"value_undefined":netPaid<=0?"unpaid":netPaid<value?"partially_paid":"paid";
+      return {...order,netPaid,outstanding,excess,financialStatus};
+    });
+    const serviceValue = ordersWithFinancialStatus.reduce((s: number, o: any) => s + (o.final_amount===null?0:Number(o.final_amount)), 0);
+    const outstanding=ordersWithFinancialStatus.reduce((s:number,o:any)=>s+o.outstanding,0);
+    const excess=ordersWithFinancialStatus.reduce((s:number,o:any)=>s+o.excess,0);
+    const unallocatedReceived=(payments.data??[]).filter((p:any)=>!p.request_id).reduce((s:number,p:any)=>s+Math.max(0,Number(p.amount)-(refundedByPayment.get(p.id)??0)),0);
     return {
       contacts: contacts.data ?? [],
       payments: (payments.data ?? []).map((p: any) => ({ ...p, refundedAmount: refundedByPayment.get(p.id) ?? 0, refundableAmount: Math.max(0, Number(p.amount) - (refundedByPayment.get(p.id) ?? 0)) })),
-      refunds: refunds.data ?? [], sources: sources.data ?? [], orders: orders.data ?? [], adjustments: adjustments.data ?? [],
-      totals: { serviceValue, received, refunded, netReceived: received - refunded, outstanding: Math.max(0, serviceValue - (received - refunded)) },
+      refunds: refunds.data ?? [], sources: sources.data ?? [], orders: ordersWithFinancialStatus, adjustments: adjustments.data ?? [],
+      totals: { serviceValue, received, refunded, netReceived: received - refunded, outstanding, excess, unallocatedReceived },
     };
   });
 
