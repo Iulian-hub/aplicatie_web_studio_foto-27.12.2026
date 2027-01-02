@@ -125,11 +125,11 @@ CREATE TABLE IF NOT EXISTS public.payment_certificate_payments (
   certificate_id uuid NOT NULL REFERENCES public.payment_certificates(id) ON DELETE RESTRICT,
   payment_id uuid NOT NULL REFERENCES public.financial_payments(id) ON DELETE RESTRICT,
   amount_applied numeric(12,2) NOT NULL CHECK (amount_applied > 0),
+  is_active boolean NOT NULL DEFAULT true,
   PRIMARY KEY (certificate_id,payment_id)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS payment_certificate_one_active_per_payment
-  ON public.payment_certificate_payments(payment_id)
-  WHERE certificate_id IN (SELECT id FROM public.payment_certificates WHERE status = 'issued');
+  ON public.payment_certificate_payments(payment_id) WHERE is_active;
 
 CREATE TABLE IF NOT EXISTS public.payment_certificate_audit (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
