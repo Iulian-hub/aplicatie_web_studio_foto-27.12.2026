@@ -98,7 +98,7 @@ export function PaymentCertificatesPanel() {
     const record:CertificateRecord={id:certificate.id,number:certificate.certificate_prefix+"-"+String(certificate.certificate_number).padStart(4,"0"),verification_code:certificate.verification_code,issued_at:certificate.issued_at,total_received:Number(certificate.total_received),issuer_snapshot:certificate.issuer_snapshot,customer_snapshot:certificate.customer_snapshot,payment_methods_snapshot:certificate.payment_methods_snapshot??[],include_client_signature_line:certificate.include_client_signature_line};
     const verificationUrl=window.location.origin+"/verify-certificate/"+record.verification_code;
     flushSync(()=>setQrValue(verificationUrl));
-    const certificateItems=data.certificateItems.filter((item:any)=>item.certificate_id===record.id).map((item:any)=>({description:item.description,amount:Number(item.amount)}));
+    const certificateItems=(data?.certificateItems ?? []).filter((item:any)=>item.certificate_id===record.id).map((item:any)=>({description:item.description,amount:Number(item.amount)}));
     if(!certificateItems.length)throw new Error("Adeverința nu are poziții de servicii pentru reconstruirea PDF-ului.");
     const pdfBase64=buildCertificatePdf(record,certificateItems,verificationUrl,qrRef.current);
     await upload({data:{certificateId:record.id,pdfBase64}});
