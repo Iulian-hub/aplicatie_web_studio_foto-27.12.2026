@@ -76,6 +76,10 @@ BEGIN
     SELECT 1 FROM public.payment_certificate_payments cp
     WHERE cp.payment_id=ANY(p_payment_ids) AND cp.is_active
   ) THEN RAISE EXCEPTION 'Cel puțin o încasare este deja asociată unei adeverințe active.'; END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.financial_refunds r
+    WHERE r.payment_id=ANY(p_payment_ids) AND r.status='completed'
+  ) THEN RAISE EXCEPTION 'Nu poți include o încasare care are deja restituiri active într-o adeverință nouă.'; END IF;
 
   SELECT jsonb_agg(jsonb_build_object('method',method,'amount',method_total) ORDER BY method)
     INTO v_methods FROM (
