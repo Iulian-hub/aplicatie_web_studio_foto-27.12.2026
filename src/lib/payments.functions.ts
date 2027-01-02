@@ -124,13 +124,13 @@ export const paymentCreatePayment = createServerFn({ method: "POST" })
       const { data: source } = await db.from("payment_sources").select("id,method,is_active").eq("id", data.sourceId).maybeSingle();
       if (!source || !source.is_active || source.method !== data.method) throw new Error("Sursa de încasare nu este activă sau nu corespunde metodei selectate.");
     }
-    const { data: row, error } = await db.from("financial_payments").insert({
-      contact_id: data.contactId, request_id: data.requestId ?? null, source_id: data.sourceId ?? null,
-      method: data.method, amount: data.amount, paid_at: data.paidAt ?? new Date().toISOString(),
-      reference: data.reference ?? null, notes: data.notes ?? "", created_by: ctx.userId,
-    }).select("id").single();
-    if (error || !row) throw new Error("Încasarea nu a putut fi înregistrată.");
-    return { id: row.id };
+    const { data: result, error } = await db.rpc("record_financial_payment", {
+      p_contact_id:data.contactId,p_request_id:data.requestId??null,p_source_id:data.sourceId??null,
+      p_method:data.method,p_amount:data.amount,p_paid_at:data.paidAt??new Date().toISOString(),
+      p_reference:data.reference??null,p_notes:data.notes??"",p_actor:ctx.userId,
+    });
+    if(error || !result?.id)throw new Error(error?.message??"Încasarea nu a putut fi înregistrată.");
+    return { id:result.id as string, excessAmount:Number(result.excess_amount??0) };
   });
 
 export const paymentCreateRefund = createServerFn({ method: "POST" })
