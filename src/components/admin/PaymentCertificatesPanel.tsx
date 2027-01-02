@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { QRCodeCanvas } from "qrcode.react";
 import { jsPDF } from "jspdf";
 import { toast } from "sonner";
@@ -76,13 +77,17 @@ export function PaymentCertificatesPanel() {
   const [contactId,setContactId]=useState("");const [paymentIds,setPaymentIds]=useState<string[]>([]);
   const [items,setItems]=useState([{description:"",amount:""}]);const [clientSignatureLine,setClientSignatureLine]=useState(false);
   const [issued,setIssued]=useState<CertificateRecord|null>(null);
+  const [qrValue,setQrValue]=useState("https://tehnobootstudio.com");
+  const [downloadUrl,setDownloadUrl]=useState("");
   const qrRef=useRef<HTMLCanvasElement>(null);
+  useEffect(()=>{const snapshot=data?.issuerSettings?.issuer_snapshot;if(snapshot){setIssuer({name:snapshot.name??"",address:snapshot.address??"",representative:snapshot.representative??"",phone:snapshot.phone??"",email:snapshot.email??"",taxIdentifier:snapshot.tax_identifier??""});}},[data?.issuerSettings]);
   const refresh=()=>Promise.all([qc.invalidateQueries({queryKey:["admin","payment-certificates"]}),qc.invalidateQueries({queryKey:["admin","payments"]})]);
   const saveSettings=useMutation({mutationFn:()=>save({data:issuer}),onSuccess:async()=>{await refresh();toast.success("Datele emitentului au fost salvate.");},onError:(e:Error)=>toast.error(e.message)});
   const issueCertificate=useMutation({mutationFn:async()=>{
     const result=await issue({data:{contactId,paymentIds,items:items.map(x=>({description:x.description,amount:Number(x.amount)})),includeSignature:false,includeStamp:false,clientSignatureLine}});
     const certificate=result as CertificateRecord;
     const verificationUrl=window.location.origin+"/verify-certificate/"+certificate.verification_code;
+    flushSync(()=>setQrValue(verificationUrl));
     const qr=qrRef.current;
     const pdfBase64=buildCertificatePdf(certificate,items.map(x=>({description:x.description,amount:Number(x.amount)})),verificationUrl,qr);
     await upload({data:{certificateId:certificate.id,pdfBase64}});
@@ -91,7 +96,6 @@ export function PaymentCertificatesPanel() {
   const downloadPdf=useMutation({mutationFn:async(id:string)=>download({data:{certificateId:id}}),onSuccess:r=>setDownloadUrl(r.url),onError:(e:Error)=>toast.error(e.message)});
   if(isLoading)return <p className="text-sm text-muted-foreground">Se încarcă adeverințele…</p>;
   if(error||!data)return <p className="text-sm text-destructive">{error instanceof Error?error.message:"Nu am putut încărca adeverințele."}</p>;
-  const issuerSaved=data.issuerSettings?.issuer_snapshot??{};
   const selectedContact=data.contacts.find((c:any)=>c.id===contactId);
   const alreadyUsed=new Set(data.activePaymentIds??[]);
   const availablePayments=data.payments.filter((p:any)=>p.contact_id===contactId&&!alreadyUsed.has(p.id));
@@ -124,7 +128,8 @@ export function PaymentCertificatesPanel() {
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={clientSignatureLine} onChange={e=>setClientSignatureLine(e.target.checked)}/>Include linie pentru semnătura clientului</label>
         <div><Button disabled={issueCertificate.isPending||!data.issuerSettings||!contactId||paymentIds.length===0||items.some(x=>!x.description.trim()||x.amount===""||!Number.isFinite(Number(x.amount))||Number(x.amount)<0)} onClick={()=>issueCertificate.mutate()}>{issueCertificate.isPending?"Se emite și se arhivează…":"Confirmă și emite adeverința"}</Button></div>
         {issued?<p className="text-sm text-emerald-700">Adeverința {issued.number} a fost emisă și arhivată cu succes.</p>:null}
-        <div className="sr-only" aria-hidden="true"><QRCodeCanvas ref={qrRef} value={typeof window!=="undefined"&&issued?window.location.origin+"/verify-certificate/"+issued.verification_code:"https://tehnobootstudio.com"} size={256} level="H" includeMargin/></div>
+        {downloadUrl?<a className="text-sm underline" href={downloadUrl} target="_blank" rel="noreferrer">Deschide PDF-ul original</a>:null}
+        <div className="sr-only" aria-hidden="true"><QRCodeCanvas ref={qrRef} value={qrValue} size={256} level="H" includeMargin/></div>
       </div>
     </section>
     <section className="rounded-2xl border border-border bg-card p-5">
