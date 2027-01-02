@@ -103,7 +103,6 @@ async function buildCertificatePdf(certificate:CertificateRecord,items:{descript
   }
   drawUrlLine();
   if(qrCanvas){ctx.drawImage(qrCanvas,qrX,qrY,qrSize,qrSize);}else{ctx.strokeStyle="#888";ctx.strokeRect(qrX,qrY,qrSize,qrSize);ctx.font="22px Arial";ctx.textAlign="center";ctx.fillText("QR la emitere",qrX+qrSize/2,qrY+qrSize/2);ctx.textAlign="left";}
-  const footerTop=canvas.height-275;
   if(includeSignature&&signatureImage){ctx.drawImage(signatureImage,left,footerTop,230,100);ctx.font="20px Arial";ctx.fillText("Semnătura emitentului",left,footerTop+105);}
   if(includeStamp&&stampImage)ctx.drawImage(stampImage,right-155,footerTop-10,145,145);
   if(certificate.include_client_signature_line){ctx.font="22px Arial";ctx.fillText("Semnătura clientului: __________________________",left,canvas.height-125);}
