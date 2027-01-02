@@ -228,8 +228,6 @@ export interface FileRoutesByFullPath {
   '/portfolio/$categorySlug': typeof PortfolioCategorySlugRoute
   '/q/$token': typeof QTokenRoute
   '/verify-certificate/$code': typeof VerifyCertificateCodeRoute
-  '/verify-certificate/$code': typeof VerifyCertificateCodeRoute
-  '/verify-certificate/$code': typeof VerifyCertificateCodeRoute
   '/admin/commissions': typeof AuthenticatedAdminCommissionsRoute
   '/admin/inquiries': typeof AuthenticatedAdminInquiriesRoute
   '/admin/partners': typeof AuthenticatedAdminPartnersRoute
@@ -296,6 +294,7 @@ export interface FileRoutesById {
   '/partner/login': typeof PartnerLoginRoute
   '/portfolio_/$categorySlug': typeof PortfolioCategorySlugRoute
   '/q/$token': typeof QTokenRoute
+  '/verify-certificate/$code': typeof VerifyCertificateCodeRoute
   '/_authenticated/admin/commissions': typeof AuthenticatedAdminCommissionsRoute
   '/_authenticated/admin/inquiries': typeof AuthenticatedAdminInquiriesRoute
   '/_authenticated/admin/partners': typeof AuthenticatedAdminPartnersRoute
@@ -331,8 +330,6 @@ export interface FileRouteTypes {
     | '/portfolio/$categorySlug'
     | '/q/$token'
     | '/verify-certificate/$code'
-    | '/verify-certificate/$code'
-    | '/verify-certificate/$code'
     | '/admin/commissions'
     | '/admin/inquiries'
     | '/admin/partners'
@@ -365,6 +362,7 @@ export interface FileRouteTypes {
     | '/partner/login'
     | '/portfolio/$categorySlug'
     | '/q/$token'
+    | '/verify-certificate/$code'
     | '/admin/commissions'
     | '/admin/inquiries'
     | '/admin/partners'
@@ -398,6 +396,7 @@ export interface FileRouteTypes {
     | '/partner/login'
     | '/portfolio_/$categorySlug'
     | '/q/$token'
+    | '/verify-certificate/$code'
     | '/_authenticated/admin/commissions'
     | '/_authenticated/admin/inquiries'
     | '/_authenticated/admin/partners'
