@@ -277,7 +277,7 @@ export function PaymentCertificatesPanel() {
     const verificationUrl=window.location.origin+"/verify-certificate/"+certificate.verification_code;
     flushSync(()=>setQrValue(verificationUrl));
     const qr=qrRef.current;
-    const pdfBase64=await buildCertificatePdf(certificate,items.map(x=>({description:x.description,amount:Number(x.amount)})),verificationUrl,qr,data.assetDataUrls,includeIssuerSignature,includeIssuerStamp);
+    const pdfBase64=await buildCertificatePdf(certificate,items.map(x=>({description:x.description,amount:Number(x.amount)})),verificationUrl,qr,data.assetDataUrls,includeIssuerSignature,includeIssuerStamp,certificateTemplate);
     await upload({data:{certificateId:certificate.id,pdfBase64}});
     return certificate;
   },onSuccess:async(certificate)=>{setIssued(certificate);setPreviewOpen(false);setPaymentIds([]);setItems([{description:"",amount:""}]);setServiceContext({serviceDate:"",eventType:"",location:"",notes:""});setReplacesId("");await refresh();toast.success("Adeverința "+certificate.number+" a fost emisă și arhivată.");},onError:async(e:Error)=>{await refresh();toast.error(e.message+" Dacă numărul a fost deja alocat, verifică lista adeverințelor înainte de a reîncerca.");}});
