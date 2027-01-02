@@ -61,14 +61,16 @@ export const crmGetContact = createServerFn({ method: "GET" })
   .inputValidator((input: unknown) => z.object({ contactId }).parse(input))
   .handler(async ({ data, context }) => {
     const db = await getAdminDb(context as unknown as AuthContext);
-    const [contact,requests,history,notes] = await Promise.all([
+    const [contact,requests,history,notes,payments,refunds] = await Promise.all([
       db.from("crm_contacts").select("*").eq("id",data.contactId).maybeSingle(),
       db.from("crm_requests").select("*").eq("contact_id",data.contactId).order("requested_at",{ascending:false}),
       db.from("crm_history").select("*").eq("contact_id",data.contactId).order("occurred_at",{ascending:false}),
       db.from("crm_private_notes").select("*").eq("contact_id",data.contactId).order("created_at",{ascending:false}),
+      db.from("financial_payments").select("id,request_id,amount").eq("contact_id",data.contactId),
+      db.from("financial_refunds").select("payment_id,amount,status").in("payment_id", (await db.from("financial_payments").select("id").eq("contact_id",data.contactId)).data?.map((row:any)=>row.id) ?? []),
     ]);
     if (contact.error || !contact.data) throw new Error("Persoana nu a fost găsită.");
-    if (requests.error || history.error || notes.error) throw new Error("Nu am putut încărca istoricul CRM.");
+    if (requests.error || history.error || notes.error || payments.error || refunds.error) throw new Error("Nu am putut încărca istoricul CRM și situația financiară.");
     const requestIds=(requests.data??[]).map((item:any)=>item.id);
     const auditResult=requestIds.length
       ? await db.from("crm_request_financial_audit").select("id,request_id,actor_id,old_amount,new_amount,reason,occurred_at").in("request_id",requestIds).order("occurred_at",{ascending:false})
@@ -81,8 +83,25 @@ export const crmGetContact = createServerFn({ method: "GET" })
     const requestsWithFinancialHistory=(requests.data??[]).map((item:any)=>({...item,financialHistory:auditRows.filter((row:any)=>row.request_id===item.id).map((row:any)=>({...row,actor_label:row.actor_id?actorLabels.get(row.actor_id)??row.actor_id:"Administrator necunoscut"}))}));
     const completed = (requests.data ?? []).filter((item: any) => item.status === "completed");
     const spent = completed.reduce((sum: number,item: any) => sum + Number(item.final_amount ?? 0),0);
+    const refundedByPayment=new Map<string,number>();
+    for(const refund of refunds.data??[])if(refund.status==="completed")refundedByPayment.set(refund.payment_id,(refundedByPayment.get(refund.payment_id)??0)+Number(refund.amount));
+    const paidByRequest=new Map<string,number>();
+    let grossReceived=0,refundedTotal=0,unallocatedReceived=0;
+    for(const payment of payments.data??[]){
+      const gross=Number(payment.amount);const refundedAmount=refundedByPayment.get(payment.id)??0;const net=Math.max(0,gross-refundedAmount);
+      grossReceived+=gross;refundedTotal+=refundedAmount;
+      if(payment.request_id)paidByRequest.set(payment.request_id,(paidByRequest.get(payment.request_id)??0)+net);else unallocatedReceived+=net;
+    }
+    const ordersWithFinancialStatus=(requests.data??[]).map((order:any)=>{
+      const netPaid=paidByRequest.get(order.id)??0;const hasValue=order.final_amount!==null;const value=hasValue?Number(order.final_amount):0;
+      return {...order,netPaid,financialStatus:!hasValue?"value_undefined":netPaid<=0?"unpaid":netPaid<value?"partially_paid":"paid",outstanding:hasValue?Math.max(0,value-netPaid):0,excess:hasValue?Math.max(0,netPaid-value):0};
+    });
+    const serviceValue=ordersWithFinancialStatus.reduce((sum:number,order:any)=>sum+(order.final_amount===null?0:Number(order.final_amount)),0);
+    const outstanding=ordersWithFinancialStatus.reduce((sum:number,order:any)=>sum+order.outstanding,0);
+    const excess=ordersWithFinancialStatus.reduce((sum:number,order:any)=>sum+order.excess,0);
     const score = Math.min(100,Math.min(completed.length,5)*10 + Math.min(Math.max(0,completed.length-1),3)*10 + Math.min(spent/100,20));
-    return {contact:contact.data,requests:requestsWithFinancialHistory,history:history.data ?? [],privateNotes:notes.data ?? [],loyaltyScore:Math.round(score),completedCount:completed.length,lifetimeValue:spent};
+    const financialSummary={serviceValue,grossReceived,refunded:refundedTotal,netReceived:grossReceived-refundedTotal,allocatedReceived:grossReceived-refundedTotal-unallocatedReceived,unallocatedReceived,outstanding,excess};
+    return {contact:contact.data,requests:ordersWithFinancialStatus.map((order:any)=>({...order,financialHistory:requestsWithFinancialHistory.find((row:any)=>row.id===order.id)?.financialHistory??[]})),history:history.data ?? [],privateNotes:notes.data ?? [],loyaltyScore:Math.round(score),completedCount:completed.length,lifetimeValue:serviceValue,financialSummary};
   });
 
 export const crmCreateContact = createServerFn({ method: "POST" })
