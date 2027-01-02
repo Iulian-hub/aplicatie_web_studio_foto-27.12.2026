@@ -1,0 +1,144 @@
+import { createServerFn } from "@tanstack/react-start";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { z } from "zod";
+
+type AuthContext = {
+  supabase: { rpc: (fn: "has_role", args: { _user_id: string; _role: "admin" }) => Promise<{ data: unknown }> };
+  userId: string;
+};
+
+async function getPaymentAdminDb(context: AuthContext) {
+  const { data } = await context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" });
+  if (data !== true) throw new Error("Accesul la evidența financiară este disponibil exclusiv administratorilor.");
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  return supabaseAdmin as any;
+}
+
+const uuid = z.string().uuid();
+const money = z.number().finite().positive().max(999999999);
+
+export const paymentDashboard = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ contactId: uuid.optional() }).parse(input ?? {}))
+  .handler(async ({ data, context }) => {
+    const db = await getPaymentAdminDb(context as unknown as AuthContext);
+    let paymentsQuery = db.from("financial_payments").select("id,contact_id,request_id,source_id,method,amount,paid_at,reconciliation_status,reference,notes").order("paid_at", { ascending: false }).limit(1000);
+    let refundsQuery = db.from("financial_refunds").select("id,payment_id,amount,method,refunded_at,reason,status").order("refunded_at", { ascending: false }).limit(1000);
+    if (data.contactId) {
+      paymentsQuery = paymentsQuery.eq("contact_id", data.contactId);
+      const { data: contactPayments } = await db.from("financial_payments").select("id").eq("contact_id", data.contactId);
+      const ids = (contactPayments ?? []).map((p: any) => p.id);
+      refundsQuery = ids.length ? refundsQuery.in("payment_id", ids) : refundsQuery.eq("payment_id", "00000000-0000-0000-0000-000000000000");
+    }
+    const [payments, refunds, sources, orders, adjustments] = await Promise.all([
+      paymentsQuery, refundsQuery,
+      db.from("payment_sources").select("*").order("created_at", { ascending: true }),
+      data.contactId
+        ? db.from("crm_requests").select("id,contact_id,service_type,description,status,estimated_amount,final_amount,requested_at,service_date,event_type,service_location,service_notes").eq("contact_id", data.contactId).order("requested_at", { ascending: false })
+        : db.from("crm_requests").select("id,contact_id,service_type,description,status,estimated_amount,final_amount,requested_at,service_date,event_type,service_location,service_notes").order("requested_at", { ascending: false }).limit(1000),
+      db.from("financial_adjustments").select("*").order("created_at", { ascending: false }).limit(1000),
+    ]);
+    if (payments.error || refunds.error || sources.error || orders.error || adjustments.error) throw new Error("Nu am putut încărca registrul financiar.");
+    const refundedByPayment = new Map<string, number>();
+    for (const refund of refunds.data ?? []) if (refund.status === "completed") refundedByPayment.set(refund.payment_id, (refundedByPayment.get(refund.payment_id) ?? 0) + Number(refund.amount));
+    const received = (payments.data ?? []).reduce((s: number, p: any) => s + Number(p.amount), 0);
+    const refunded = (refunds.data ?? []).filter((r: any) => r.status === "completed").reduce((s: number, r: any) => s + Number(r.amount), 0);
+    const serviceValue = (orders.data ?? []).reduce((s: number, o: any) => s + Number(o.final_amount ?? 0), 0);
+    return {
+      payments: (payments.data ?? []).map((p: any) => ({ ...p, refundedAmount: refundedByPayment.get(p.id) ?? 0, refundableAmount: Math.max(0, Number(p.amount) - (refundedByPayment.get(p.id) ?? 0)) })),
+      refunds: refunds.data ?? [], sources: sources.data ?? [], orders: orders.data ?? [], adjustments: adjustments.data ?? [],
+      totals: { serviceValue, received, refunded, netReceived: received - refunded, outstanding: Math.max(0, serviceValue - (received - refunded)) },
+    };
+  });
+
+export const paymentCreateSource = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({
+    label: z.string().trim().min(1).max(120),
+    method: z.enum(["cash", "bank_transfer", "card", "revolut", "other"]),
+    sourceType: z.enum(["cashbox", "bank_account", "pos", "wallet", "other"]),
+  }).parse(input))
+  .handler(async ({ data, context }) => {
+    const ctx = context as unknown as AuthContext, db = await getPaymentAdminDb(ctx);
+    const { data: row, error } = await db.from("payment_sources").insert({ label: data.label, method: data.method, source_type: data.sourceType, created_by: ctx.userId }).select("id").single();
+    if (error || !row) throw new Error("Sursa de încasare nu a putut fi creată.");
+    return { id: row.id };
+  });
+
+export const paymentDeactivateSource = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ sourceId: uuid }).parse(input))
+  .handler(async ({ data, context }) => {
+    const db = await getPaymentAdminDb(context as unknown as AuthContext);
+    const { error } = await db.from("payment_sources").update({ is_active: false, deactivated_at: new Date().toISOString() }).eq("id", data.sourceId);
+    if (error) throw new Error("Sursa nu a putut fi dezactivată.");
+    return { ok: true };
+  });
+
+export const paymentCreatePayment = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({
+    contactId: uuid, requestId: uuid.nullable().optional(), sourceId: uuid.nullable().optional(),
+    method: z.enum(["cash", "bank_transfer", "card", "revolut", "other"]),
+    amount: money, paidAt: z.string().datetime().optional(), reference: z.string().max(200).optional(), notes: z.string().max(2000).optional(),
+  }).parse(input))
+  .handler(async ({ data, context }) => {
+    const ctx = context as unknown as AuthContext, db = await getPaymentAdminDb(ctx);
+    if (data.requestId) {
+      const { data: order, error } = await db.from("crm_requests").select("id,contact_id").eq("id", data.requestId).maybeSingle();
+      if (error || !order || order.contact_id !== data.contactId) throw new Error("Comanda selectată nu aparține clientului.");
+    }
+    if (data.sourceId) {
+      const { data: source } = await db.from("payment_sources").select("id,method,is_active").eq("id", data.sourceId).maybeSingle();
+      if (!source || !source.is_active || source.method !== data.method) throw new Error("Sursa de încasare nu este activă sau nu corespunde metodei selectate.");
+    }
+    const { data: row, error } = await db.from("financial_payments").insert({
+      contact_id: data.contactId, request_id: data.requestId ?? null, source_id: data.sourceId ?? null,
+      method: data.method, amount: data.amount, paid_at: data.paidAt ?? new Date().toISOString(),
+      reference: data.reference ?? null, notes: data.notes ?? "", created_by: ctx.userId,
+    }).select("id").single();
+    if (error || !row) throw new Error("Încasarea nu a putut fi înregistrată.");
+    return { id: row.id };
+  });
+
+export const paymentCreateRefund = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({
+    paymentId: uuid, amount: money, method: z.enum(["cash", "bank_transfer", "card", "revolut", "other"]),
+    reason: z.string().trim().min(1).max(1000),
+  }).parse(input))
+  .handler(async ({ data, context }) => {
+    const ctx = context as unknown as AuthContext, db = await getPaymentAdminDb(ctx);
+    const { data: id, error } = await db.rpc("record_financial_refund", {
+      p_payment_id: data.paymentId, p_amount: data.amount, p_method: data.method, p_reason: data.reason, p_actor: ctx.userId,
+    });
+    if (error || !id) throw new Error(error?.message ?? "Restituirea nu a putut fi înregistrată.");
+    return { id };
+  });
+
+export const paymentCancelRefund = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ refundId: uuid, reason: z.string().trim().min(1).max(1000) }).parse(input))
+  .handler(async ({ data, context }) => {
+    const ctx = context as unknown as AuthContext, db = await getPaymentAdminDb(ctx);
+    const { error } = await db.rpc("cancel_financial_refund", { p_refund_id: data.refundId, p_reason: data.reason, p_actor: ctx.userId });
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const paymentCloseCashDay = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({
+    businessDate: z.string().date(), theoreticalAmount: z.number().finite(),
+    countedAmount: z.number().finite().min(0), differenceReason: z.string().max(1000).optional(),
+  }).parse(input))
+  .handler(async ({ data, context }) => {
+    const ctx = context as unknown as AuthContext, db = await getPaymentAdminDb(ctx);
+    if (data.theoreticalAmount !== data.countedAmount && !data.differenceReason?.trim()) throw new Error("Justificarea diferenței de numerar este obligatorie.");
+    const { data: row, error } = await db.from("payment_cash_closings").insert({
+      business_date: data.businessDate, theoretical_amount: data.theoreticalAmount, counted_amount: data.countedAmount,
+      difference_reason: data.differenceReason?.trim() || null, closed_by: ctx.userId,
+    }).select("id").single();
+    if (error || !row) throw new Error("Închiderea zilei nu a putut fi salvată. Verifică dacă ziua nu este deja închisă.");
+    return { id: row.id };
+  });
