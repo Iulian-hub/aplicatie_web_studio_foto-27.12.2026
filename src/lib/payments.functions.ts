@@ -385,3 +385,20 @@ export const paymentGetCertificateAssets = createServerFn({ method: "GET" })
     ]);
     return {logo,signature,stamp};
   });
+
+export const paymentCorrectPayment = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({
+    paymentId:uuid,amount:money,method:z.enum(["cash","bank_transfer","card","revolut","other"]),
+    paidAt:z.string().datetime(),reference:z.string().max(200).optional(),notes:z.string().max(2000).optional(),
+    reason:z.string().trim().min(1).max(1000),
+  }).parse(input))
+  .handler(async({data,context})=>{
+    const ctx=context as unknown as AuthContext,db=await getPaymentAdminDb(ctx);
+    const {error}=await db.rpc("update_financial_payment",{
+      p_payment_id:data.paymentId,p_amount:data.amount,p_method:data.method,p_paid_at:data.paidAt,
+      p_reference:data.reference??null,p_notes:data.notes??"",p_reason:data.reason,p_actor:ctx.userId,
+    });
+    if(error)throw new Error(error.message);
+    return {ok:true};
+  });
