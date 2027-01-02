@@ -1,9 +1,11 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { setAlbumPassword, setAlbumAccessCode } from "@/lib/admin.functions";
+import { accessTermsAdminGet, accessTermsSaveDraft, accessTermsPublish, accessTermsSetEnabled, accessTermsRevokeSession, accessTermsRevokeAlbumSessions, accessTermsVerifyHistory, accessTermsWithdrawCurrent, accessTermsReactivateVersion } from "@/lib/access-terms.functions";
 import { AdminShell, PageTitle } from "@/components/AdminShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -169,12 +171,99 @@ function AlbumDetail() {
 
   const visiblePhotos = showSelectedOnly ? (photos ?? []).filter((p) => p.favorite) : (photos ?? []);
 
+  const fetchAccessTerms = useServerFn(accessTermsAdminGet);
+  const saveAccessDraft = useServerFn(accessTermsSaveDraft);
+  const publishAccessTerms = useServerFn(accessTermsPublish);
+  const setAccessTermsEnabled = useServerFn(accessTermsSetEnabled);
+  const revokeAccessSession = useServerFn(accessTermsRevokeSession);
+  const revokeAlbumSessions = useServerFn(accessTermsRevokeAlbumSessions);
+  const verifyAccessHistory = useServerFn(accessTermsVerifyHistory);
+  const withdrawAccessTerms = useServerFn(accessTermsWithdrawCurrent);
+  const reactivateAccessTerms = useServerFn(accessTermsReactivateVersion);
+  const [generalTermsBody, setGeneralTermsBody] = useState("");
+  const [albumTermsBody, setAlbumTermsBody] = useState("");
+  const [termsReason, setTermsReason] = useState("");
+  const [integrityResult, setIntegrityResult] = useState<{is_valid:boolean;checked_count:number;first_invalid_id:number|null}|null>(null);
+  const [previewTerm, setPreviewTerm] = useState<{body:string;scope:string;version:number}|null>(null);
+  const [historyFilter, setHistoryFilter] = useState("all");
+  const { data: accessTerms } = useQuery({ queryKey:["admin","album-access-terms",albumId], queryFn:()=>fetchAccessTerms({data:{albumId}}) });
+  const refreshAccessTerms = () => { void queryClient.invalidateQueries({queryKey:["admin","album-access-terms",albumId]}); };
+  const saveTermsMutation = useMutation({
+    mutationFn:(v:{scope:"general"|"album";body:string})=>saveAccessDraft({data:{...v,...(v.scope==="album"?{albumId}:{})}}),
+    onSuccess:(_r,v)=>{toast.success("Ciorna a fost salvată.");if(v.scope==="general")setGeneralTermsBody("");else setAlbumTermsBody("");refreshAccessTerms();},
+    onError:(e)=>toast.error(e instanceof Error?e.message:"Nu am putut salva ciorna."),
+  });
+  const publishTermsMutation = useMutation({
+    mutationFn:(versionId:string)=>publishAccessTerms({data:{versionId,reason:termsReason}}),
+    onSuccess:()=>{setTermsReason("");toast.success("Versiunea a fost publicată.");refreshAccessTerms();},
+    onError:(e)=>toast.error(e instanceof Error?e.message:"Publicarea a eșuat."),
+  });
+  const setTermsEnabledMutation = useMutation({
+    mutationFn:(v:{scope:"global"|"album";enabled:boolean})=>setAccessTermsEnabled({data:{...v,...(v.scope==="album"?{albumId}:{}),reason:termsReason}}),
+    onSuccess:()=>{setTermsReason("");toast.success("Setarea condițiilor a fost actualizată.");refreshAccessTerms();},
+    onError:(e)=>toast.error(e instanceof Error?e.message:"Setarea nu a putut fi actualizată."),
+  });
+  const withdrawTermsMutation = useMutation({
+    mutationFn:(v:{scope:"global"|"album"})=>withdrawAccessTerms({data:{...v,...(v.scope==="album"?{albumId}:{}),reason:termsReason}}),
+    onSuccess:()=>{setTermsReason("");toast.success("Versiunea activă a fost retrasă.");refreshAccessTerms();},
+    onError:(e)=>toast.error(e instanceof Error?e.message:"Retragerea a eșuat."),
+  });
+  const reactivateTermsMutation = useMutation({
+    mutationFn:(versionId:string)=>reactivateAccessTerms({data:{versionId,reason:termsReason}}),
+    onSuccess:()=>{setTermsReason("");toast.success("Versiunea a fost reactivată ca versiune nouă.");refreshAccessTerms();},
+    onError:(e)=>toast.error(e instanceof Error?e.message:"Reactivarea a eșuat."),
+  });
+  const verifyHistoryMutation = useMutation({
+    mutationFn:()=>verifyAccessHistory({data:{albumId}}),
+    onSuccess:(result)=>{setIntegrityResult(result);toast[result.is_valid?"success":"error"](result.is_valid?"Integritatea istoricului este validă.":"A fost detectată o anomalie în istoric.");},
+    onError:(e)=>toast.error(e instanceof Error?e.message:"Verificarea a eșuat."),
+  });
+  const revokeOneMutation = useMutation({
+    mutationFn:(sessionId:string)=>revokeAccessSession({data:{sessionId,reason:termsReason}}),
+    onSuccess:()=>{setTermsReason("");toast.success("Sesiunea a fost revocată.");refreshAccessTerms();},
+    onError:(e)=>toast.error(e instanceof Error?e.message:"Revocarea a eșuat."),
+  });
+  const revokeAllMutation = useMutation({
+    mutationFn:()=>revokeAlbumSessions({data:{albumId,reason:termsReason}}),
+    onSuccess:(result)=>{setTermsReason("");toast.success("Sesiuni revocate: "+result.revokedCount);refreshAccessTerms();},
+    onError:(e)=>toast.error(e instanceof Error?e.message:"Revocarea a eșuat."),
+  });
+
+
   return (
     <AdminShell>
       <PageTitle
         title={album?.title ?? "Album"}
         subtitle={(album?.events as { title: string } | null)?.title ?? ""}
       />
+
+
+      <section className="mt-6 space-y-6 rounded-3xl border border-border/70 bg-card p-6 shadow-sm">
+        <div><p className="text-[10px] uppercase tracking-[0.2em] text-muted-foreground">Control acces</p><h2 className="mt-1 font-serif text-2xl font-light">Condiții de acces</h2><p className="mt-2 text-sm text-muted-foreground">Condițiile generale se aplică global; condițiile albumului sunt suplimentare. Publicarea solicită reconfirmare pentru versiunile noi.</p></div>
+        <div className="grid gap-5 lg:grid-cols-2">
+          <div className="space-y-3 rounded-2xl border border-border/70 p-4"><h3 className="text-sm font-semibold">Condiții generale</h3><textarea value={generalTermsBody} onChange={(e)=>setGeneralTermsBody(e.target.value)} rows={7} maxLength={20000} placeholder="Scrie condițiile generale aplicabile albumelor…" className="w-full rounded-xl border border-input bg-background p-3 text-sm"/><Button disabled={!generalTermsBody.trim()||saveTermsMutation.isPending} onClick={()=>saveTermsMutation.mutate({scope:"general",body:generalTermsBody})}>Salvează ca ciornă</Button><p className="text-xs text-muted-foreground">Versiune activă: {accessTerms?.settings?.current_general_version_id ? accessTerms.generalVersions.find((v:any)=>v.id===accessTerms.settings.current_general_version_id)?.version_number ?? "—" : "Niciuna"}</p></div>
+          <div className="space-y-3 rounded-2xl border border-border/70 p-4"><h3 className="text-sm font-semibold">Condiții suplimentare pentru acest album</h3><textarea value={albumTermsBody} onChange={(e)=>setAlbumTermsBody(e.target.value)} rows={7} maxLength={20000} placeholder="Condiții specifice acestui album (opțional)…" className="w-full rounded-xl border border-input bg-background p-3 text-sm"/><Button disabled={!albumTermsBody.trim()||saveTermsMutation.isPending} onClick={()=>saveTermsMutation.mutate({scope:"album",body:albumTermsBody})}>Salvează ca ciornă</Button><p className="text-xs text-muted-foreground">Versiune activă: {accessTerms?.albumSettings?.current_version_id ? accessTerms.albumVersions.find((v:any)=>v.id===accessTerms.albumSettings.current_version_id)?.version_number ?? "—" : "Niciuna"}</p></div>
+        </div>
+        <div className="space-y-2"><Label htmlFor="access-reason">Motiv obligatoriu pentru publicare, dezactivare sau revocare</Label><Input id="access-reason" value={termsReason} onChange={(e)=>setTermsReason(e.target.value)} placeholder="Ex.: actualizare condiții de descărcare" maxLength={1000}/><Button type="button" variant="outline" onClick={()=>{const general=accessTerms?.generalVersions?.find((v:any)=>v.id===accessTerms?.settings?.current_general_version_id);const specific=accessTerms?.albumVersions?.find((v:any)=>v.id===accessTerms?.albumSettings?.current_version_id);const body=[general?.body,specific?.body].filter(Boolean).join("\n\n");setPreviewTerm({body,scope:"combined",version:0});}}>Previzualizează pagina completă ca vizitator</Button></div>
+        <div className="flex flex-wrap gap-3">
+          <Button variant="outline" disabled={!termsReason.trim()||setTermsEnabledMutation.isPending||(!(accessTerms?.settings?.enabled??false)&&!accessTerms?.settings?.current_general_version_id)} onClick={()=>{const enabled=!(accessTerms?.settings?.enabled??false);if(!enabled&& !window.confirm("Dezactivezi condițiile generale pentru toate albumele?"))return;setTermsEnabledMutation.mutate({scope:"global",enabled});}}>{accessTerms?.settings?.enabled?"Dezactivează global":"Activează global"}</Button>
+          <Button variant="outline" disabled={!termsReason.trim()||withdrawTermsMutation.isPending||!accessTerms?.settings?.enabled} onClick={()=>{if(window.confirm("Retragi versiunea generală activă?"))withdrawTermsMutation.mutate({scope:"global"});}}>Retrage versiunea generală</Button>
+          <Button variant="outline" disabled={!termsReason.trim()||setTermsEnabledMutation.isPending||(!(accessTerms?.albumSettings?.enabled??false)&&!accessTerms?.albumSettings?.current_version_id)} onClick={()=>{const enabled=!(accessTerms?.albumSettings?.enabled??false);if(!enabled&&!window.confirm("Dezactivezi condițiile acestui album?"))return;setTermsEnabledMutation.mutate({scope:"album",enabled});}}>{accessTerms?.albumSettings?.enabled?"Dezactivează pentru album":"Activează pentru album"}</Button>
+          <Button variant="outline" disabled={!termsReason.trim()||withdrawTermsMutation.isPending||!accessTerms?.albumSettings?.enabled} onClick={()=>{if(window.confirm("Retragi versiunea activă a albumului?"))withdrawTermsMutation.mutate({scope:"album"});}}>Retrage versiunea albumului</Button>
+          <Button variant="outline" disabled={verifyHistoryMutation.isPending} onClick={()=>verifyHistoryMutation.mutate()}>Verifică integritatea istoricului</Button>
+          <Button variant="destructive" disabled={!termsReason.trim()||revokeAllMutation.isPending} onClick={()=>{if(window.confirm("Revoci toate sesiunile active pentru acest album? Vizitatorii vor trebui să accepte din nou condițiile."))revokeAllMutation.mutate();}}>Revocă toate sesiunile</Button>
+        </div>
+        {integrityResult?<p className={integrityResult.is_valid?"text-sm text-emerald-600":"text-sm text-destructive"}>{integrityResult.is_valid?"Integritate validă · "+integrityResult.checked_count+" înregistrări verificate":"Integritate compromisă · prima anomalie: "+(integrityResult.first_invalid_id??"necunoscută")}</p>:null}
+        <div className="grid gap-6 lg:grid-cols-2">
+          <div><h3 className="mb-3 text-sm font-semibold">Versiuni generale</h3><div className="space-y-3">{(accessTerms?.generalVersions??[]).map((v:any)=><article key={v.id} className="rounded-xl border border-border/70 p-3"><div className="flex items-center justify-between gap-2"><strong className="text-sm">Versiunea {v.version_number}</strong><span className="text-xs text-muted-foreground">{v.status==="draft"?"Ciornă":v.id===accessTerms?.settings?.current_general_version_id?"Activă":"Publicată"}</span></div><p className="mt-1 text-xs text-muted-foreground">{v.reason||"Fără motiv"} · {v.published_at?new Date(v.published_at).toLocaleString():"Nepublicată"} · Admin: {v.published_by??v.created_by??"—"} · Acceptări: {(accessTerms?.generalSessions??[]).filter((s:any)=>s.general_version_id===v.id).length}</p><details className="mt-2"><summary className="cursor-pointer text-xs underline">Citește textul integral</summary><p className="mt-2 whitespace-pre-wrap text-sm">{v.body}</p></details><Button className="mt-2" size="sm" variant="outline" onClick={()=>setPreviewTerm({body:v.body,scope:v.scope,version:v.version_number})}>Previzualizează ca vizitator</Button>{v.status==="draft"?<Button className="mt-2" size="sm" disabled={!termsReason.trim()||publishTermsMutation.isPending} onClick={()=>publishTermsMutation.mutate(v.id)}>Publică versiunea</Button>:v.id!==accessTerms?.settings?.current_general_version_id?<Button className="mt-2" size="sm" variant="outline" disabled={!termsReason.trim()||reactivateTermsMutation.isPending} onClick={()=>reactivateTermsMutation.mutate(v.id)}>Reactivează ca versiune nouă</Button>:null}</article>)}</div></div>
+          <div><h3 className="mb-3 text-sm font-semibold">Versiuni album</h3><div className="space-y-3">{(accessTerms?.albumVersions??[]).map((v:any)=><article key={v.id} className="rounded-xl border border-border/70 p-3"><div className="flex items-center justify-between gap-2"><strong className="text-sm">Versiunea {v.version_number}</strong><span className="text-xs text-muted-foreground">{v.status==="draft"?"Ciornă":v.id===accessTerms?.albumSettings?.current_version_id?"Activă":"Publicată"}</span></div><p className="mt-1 text-xs text-muted-foreground">{v.reason||"Fără motiv"} · {v.published_at?new Date(v.published_at).toLocaleString():"Nepublicată"} · Admin: {v.published_by??v.created_by??"—"} · Acceptări: {(accessTerms?.sessions??[]).filter((s:any)=>s.album_version_id===v.id).length}</p><details className="mt-2"><summary className="cursor-pointer text-xs underline">Citește textul integral</summary><p className="mt-2 whitespace-pre-wrap text-sm">{v.body}</p></details><Button className="mt-2" size="sm" variant="outline" onClick={()=>setPreviewTerm({body:v.body,scope:v.scope,version:v.version_number})}>Previzualizează ca vizitator</Button>{v.status==="draft"?<Button className="mt-2" size="sm" disabled={!termsReason.trim()||publishTermsMutation.isPending} onClick={()=>publishTermsMutation.mutate(v.id)}>Publică versiunea</Button>:v.id!==accessTerms?.albumSettings?.current_version_id?<Button className="mt-2" size="sm" variant="outline" disabled={!termsReason.trim()||reactivateTermsMutation.isPending} onClick={()=>reactivateTermsMutation.mutate(v.id)}>Reactivează ca versiune nouă</Button>:null}</article>)}</div></div>
+        </div>
+        <div className="mt-6"><div className="mb-3 flex flex-wrap items-center justify-between gap-3"><h3 className="text-sm font-semibold">Istoric acceptări și acțiuni administrative</h3><select value={historyFilter} onChange={(e)=>setHistoryFilter(e.target.value)} className="h-9 rounded-md border border-input bg-background px-3 text-xs"><option value="all">Toate evenimentele</option><option value="accepted">Acceptări</option><option value="refused">Refuzuri</option><option value="session_revoked">Revocări individuale</option><option value="album_sessions_revoked">Revocări globale</option><option value="terms_published">Publicări</option><option value="terms_withdrawn">Retrageri</option><option value="terms_reactivated">Reactivări</option><option value="feature_enabled">Activări</option><option value="feature_disabled">Dezactivări</option></select></div><div className="space-y-2">{(accessTerms?.history??[]).filter((entry:any)=>historyFilter==="all"||entry.event_type===historyFilter).map((entry:any)=><article key={entry.id} className="rounded-xl border border-border/70 p-3"><div className="flex items-center justify-between gap-3"><strong className="text-xs">{entry.event_type}</strong><span className="text-xs text-muted-foreground">{new Date(entry.occurred_at).toLocaleString()}</span></div><p className="mt-1 text-xs text-muted-foreground">{entry.reason||"Fără motiv"} · Actor: {entry.actor_user_id??"vizitator"}</p><p className="mt-1 break-all font-mono text-[10px] text-muted-foreground">SHA-256: {entry.record_hash}</p></article>)}</div></div>
+        <div><div className="mb-3 flex items-center justify-between gap-3"><h3 className="text-sm font-semibold">Sesiuni vizitatori</h3><span className="text-xs text-muted-foreground">{(accessTerms?.sessions??[]).filter((s:any)=>!s.revoked_at).length} active</span></div><div className="space-y-2">{(accessTerms?.sessions??[]).map((s:any)=><div key={s.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 p-3"><div><p className="font-mono text-xs">{s.id}</p><p className="text-xs text-muted-foreground">Acceptat: {new Date(s.accepted_at).toLocaleString()} · {s.revoked_at?"Revocată":"Activă"}</p><p className="text-xs text-muted-foreground">Versiuni: {s.general_version_id??"—"} / {s.album_version_id??"—"}</p>{s.revoked_at?<p className="text-xs text-muted-foreground">Revocată de: {s.revoked_by??"—"} · Motiv: {s.revocation_reason??"—"}</p>:null}</div>{!s.revoked_at?<Button size="sm" variant="destructive" disabled={!termsReason.trim()||revokeOneMutation.isPending} onClick={()=>{if(window.confirm("Revoci această sesiune?"))revokeOneMutation.mutate(s.id);}}>Revocă</Button>:null}</div>)}</div></div>
+      </section>
+
+
+      {previewTerm ? <div role="dialog" aria-modal="true" aria-label="Previzualizare condiții" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={()=>setPreviewTerm(null)}><div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-border bg-background p-6 shadow-2xl sm:p-9" onClick={(e)=>e.stopPropagation()}><p className="text-[10px] uppercase tracking-[0.2em] text-muted-foreground">Previzualizare vizitator · {previewTerm.scope==="combined"?"Condiții generale și suplimentare":previewTerm.scope==="general"?"Condiții generale":"Condiții album"} · v{previewTerm.version}</p><h2 className="mt-3 font-serif text-3xl font-light">Condiții de acces</h2><p className="mt-2 text-sm text-muted-foreground">Aceasta este o previzualizare. Nicio decizie și nicio sesiune nu vor fi înregistrate.</p><div className="mt-6 whitespace-pre-wrap text-sm leading-7">{previewTerm.body}</div><div className="mt-7 flex flex-wrap gap-3"><Button disabled>Accept condițiile</Button><Button disabled variant="outline">Refuz</Button><Button variant="ghost" onClick={()=>setPreviewTerm(null)}>Închide previzualizarea</Button></div></div></div>:null}
 
       <section className="overflow-hidden rounded-3xl border border-border/70 bg-card shadow-[0_18px_60px_-40px_hsl(var(--foreground)/0.25)]"><div className="border-b border-border/60 bg-muted/20 px-6 py-5"><p className="text-[10px] font-medium uppercase tracking-[0.24em] text-muted-foreground">Spațiul albumului</p><p className="mt-1 text-sm text-muted-foreground">Controlează livrarea, selecția, accesul și verificarea dintr-un singur loc.</p></div><div className="grid gap-6 p-6 sm:grid-cols-2">
         <div className="space-y-2 sm:col-span-2">

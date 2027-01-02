@@ -7,10 +7,10 @@ import { submitPhysicalAlbumOrder } from "@/lib/gallery.functions";
 
 type Photo = { id: string; filename: string; previewUrl: string | null };
 type Props = {
-  token: string; eventSlug: string; albumSlug: string; grant: string | null;
+  token: string; eventSlug: string; albumSlug: string; grant: string | null; visitorSessionToken: string | null;
   albumTitle: string; eventTitle: string; photos: Photo[];
 };
-export function PhysicalAlbumPreview({ token, eventSlug, albumSlug, grant, albumTitle, eventTitle, photos }: Props) {
+export function PhysicalAlbumPreview({ token, eventSlug, albumSlug, grant, visitorSessionToken, albumTitle, eventTitle, photos }: Props) {
   const [opened, setOpened] = useState(false);
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<string[]>(() => photos.map((p) => p.id));
@@ -21,7 +21,7 @@ export function PhysicalAlbumPreview({ token, eventSlug, albumSlug, grant, album
   const [notes, setNotes] = useState("");
   const submit = useServerFn(submitPhysicalAlbumOrder);
   const mutation = useMutation({
-    mutationFn: () => submit({ data: { token, eventSlug, albumSlug, grant, fullName: name, email, phone, quantity, notes, mediaIds: selected } }),
+    mutationFn: () => submit({ data: { token, eventSlug, albumSlug, grant, visitorSessionToken, fullName: name, email, phone, quantity, notes, mediaIds: selected } }),
     onSuccess: () => { toast.success("Cererea pentru albumul fizic a fost trimisă. Revenim cu o ofertă."); setOpened(false); setName(""); setEmail(""); setPhone(""); setNotes(""); },
     onError: (error: Error) => toast.error(error.message || "Cererea nu a putut fi trimisă."),
   });

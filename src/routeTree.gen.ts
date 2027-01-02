@@ -19,6 +19,7 @@ import { Route as PortfolioRouteImport } from './routes/portfolio'
 import { Route as PartnerLoginRouteImport } from './routes/partner.login'
 import { Route as PortfolioCategorySlugRouteImport } from './routes/portfolio_.$categorySlug'
 import { Route as QTokenRouteImport } from './routes/q.$token'
+import { Route as VerifyCertificateCodeRouteImport } from './routes/verify-certificate.$code'
 import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authenticated/admin.index'
 import { Route as AuthenticatedAdminCommissionsRouteImport } from './routes/_authenticated/admin.commissions'
 import { Route as AuthenticatedAdminInquiriesRouteImport } from './routes/_authenticated/admin.inquiries'
@@ -32,6 +33,9 @@ import { Route as AuthenticatedAdminAlbumsAlbumIdRouteImport } from './routes/_a
 import { Route as AuthenticatedAdminCapacityIndexRouteImport } from './routes/_authenticated/admin.capacity.index'
 import { Route as AuthenticatedAdminClientsIndexRouteImport } from './routes/_authenticated/admin.clients.index'
 import { Route as AuthenticatedAdminClientsClientIdRouteImport } from './routes/_authenticated/admin.clients.$clientId'
+import { Route as AuthenticatedAdminCrmIndexRouteImport } from './routes/_authenticated/admin.crm.index'
+import { Route as AuthenticatedAdminCrmContactIdRouteImport } from './routes/_authenticated/admin.crm.$contactId'
+import { Route as AuthenticatedAdminPaymentsRouteImport } from './routes/_authenticated/admin.payments'
 import { Route as AuthenticatedAdminEventsEventIdRouteImport } from './routes/_authenticated/admin.events.$eventId'
 import { Route as AuthenticatedAdminPackagesIndexRouteImport } from './routes/_authenticated/admin.packages.index'
 import { Route as AuthenticatedAdminQuotesIndexRouteImport } from './routes/_authenticated/admin.quotes.index'
@@ -85,6 +89,11 @@ const PortfolioCategorySlugRoute = PortfolioCategorySlugRouteImport.update({
 const QTokenRoute = QTokenRouteImport.update({
   id: '/q/$token',
   path: '/q/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const VerifyCertificateCodeRoute = VerifyCertificateCodeRouteImport.update({
+  id: '/verify-certificate/$code',
+  path: '/verify-certificate/$code',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthenticatedAdminIndexRoute = AuthenticatedAdminIndexRouteImport.update({
@@ -163,6 +172,21 @@ const AuthenticatedAdminClientsClientIdRoute =
     path: '/admin/clients/$clientId',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedAdminCrmIndexRoute = AuthenticatedAdminCrmIndexRouteImport.update({
+  id: '/admin/crm/',
+  path: '/admin/crm/',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedAdminCrmContactIdRoute = AuthenticatedAdminCrmContactIdRouteImport.update({
+  id: '/admin/crm/$contactId',
+  path: '/admin/crm/$contactId',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedAdminPaymentsRoute = AuthenticatedAdminPaymentsRouteImport.update({
+  id: '/admin/payments',
+  path: '/admin/payments',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedAdminEventsEventIdRoute =
   AuthenticatedAdminEventsEventIdRouteImport.update({
     id: '/admin/events/$eventId',
@@ -203,6 +227,7 @@ export interface FileRoutesByFullPath {
   '/partner/login': typeof PartnerLoginRoute
   '/portfolio/$categorySlug': typeof PortfolioCategorySlugRoute
   '/q/$token': typeof QTokenRoute
+  '/verify-certificate/$code': typeof VerifyCertificateCodeRoute
   '/admin/commissions': typeof AuthenticatedAdminCommissionsRoute
   '/admin/inquiries': typeof AuthenticatedAdminInquiriesRoute
   '/admin/partners': typeof AuthenticatedAdminPartnersRoute
@@ -214,6 +239,9 @@ export interface FileRoutesByFullPath {
   '/g/$token/': typeof GTokenIndexRoute
   '/admin/albums/$albumId': typeof AuthenticatedAdminAlbumsAlbumIdRoute
   '/admin/clients/$clientId': typeof AuthenticatedAdminClientsClientIdRoute
+  '/admin/crm/$contactId': typeof AuthenticatedAdminCrmContactIdRoute
+  '/admin/crm/': typeof AuthenticatedAdminCrmIndexRoute
+  '/admin/payments': typeof AuthenticatedAdminPaymentsRoute
   '/admin/events/$eventId': typeof AuthenticatedAdminEventsEventIdRoute
   '/g/$token/$eventSlug/$albumSlug': typeof GTokenEventSlugAlbumSlugRoute
   '/admin/capacity/': typeof AuthenticatedAdminCapacityIndexRoute
@@ -232,6 +260,7 @@ export interface FileRoutesByTo {
   '/partner/login': typeof PartnerLoginRoute
   '/portfolio/$categorySlug': typeof PortfolioCategorySlugRoute
   '/q/$token': typeof QTokenRoute
+  '/verify-certificate/$code': typeof VerifyCertificateCodeRoute
   '/admin/commissions': typeof AuthenticatedAdminCommissionsRoute
   '/admin/inquiries': typeof AuthenticatedAdminInquiriesRoute
   '/admin/partners': typeof AuthenticatedAdminPartnersRoute
@@ -247,6 +276,9 @@ export interface FileRoutesByTo {
   '/g/$token/$eventSlug/$albumSlug': typeof GTokenEventSlugAlbumSlugRoute
   '/admin/capacity': typeof AuthenticatedAdminCapacityIndexRoute
   '/admin/clients': typeof AuthenticatedAdminClientsIndexRoute
+  '/admin/crm/$contactId': typeof AuthenticatedAdminCrmContactIdRoute
+  '/admin/crm': typeof AuthenticatedAdminCrmIndexRoute
+  '/admin/payments': typeof AuthenticatedAdminPaymentsRoute
   '/admin/packages': typeof AuthenticatedAdminPackagesIndexRoute
   '/admin/quotes': typeof AuthenticatedAdminQuotesIndexRoute
   '/g/$token/$eventSlug': typeof GTokenEventSlugIndexRoute
@@ -263,6 +295,7 @@ export interface FileRoutesById {
   '/partner/login': typeof PartnerLoginRoute
   '/portfolio_/$categorySlug': typeof PortfolioCategorySlugRoute
   '/q/$token': typeof QTokenRoute
+  '/verify-certificate/$code': typeof VerifyCertificateCodeRoute
   '/_authenticated/admin/commissions': typeof AuthenticatedAdminCommissionsRoute
   '/_authenticated/admin/inquiries': typeof AuthenticatedAdminInquiriesRoute
   '/_authenticated/admin/partners': typeof AuthenticatedAdminPartnersRoute
@@ -274,6 +307,9 @@ export interface FileRoutesById {
   '/g/$token/': typeof GTokenIndexRoute
   '/_authenticated/admin/albums/$albumId': typeof AuthenticatedAdminAlbumsAlbumIdRoute
   '/_authenticated/admin/clients/$clientId': typeof AuthenticatedAdminClientsClientIdRoute
+  '/_authenticated/admin/crm/$contactId': typeof AuthenticatedAdminCrmContactIdRoute
+  '/_authenticated/admin/crm/': typeof AuthenticatedAdminCrmIndexRoute
+  '/_authenticated/admin/payments': typeof AuthenticatedAdminPaymentsRoute
   '/_authenticated/admin/events/$eventId': typeof AuthenticatedAdminEventsEventIdRoute
   '/g/$token/$eventSlug/$albumSlug': typeof GTokenEventSlugAlbumSlugRoute
   '/_authenticated/admin/capacity/': typeof AuthenticatedAdminCapacityIndexRoute
@@ -294,6 +330,7 @@ export interface FileRouteTypes {
     | '/partner/login'
     | '/portfolio/$categorySlug'
     | '/q/$token'
+    | '/verify-certificate/$code'
     | '/admin/commissions'
     | '/admin/inquiries'
     | '/admin/partners'
@@ -305,6 +342,9 @@ export interface FileRouteTypes {
     | '/g/$token/'
     | '/admin/albums/$albumId'
     | '/admin/clients/$clientId'
+    | '/admin/crm/$contactId'
+    | '/admin/crm/'
+    | '/admin/payments'
     | '/admin/events/$eventId'
     | '/g/$token/$eventSlug/$albumSlug'
     | '/admin/capacity/'
@@ -323,6 +363,7 @@ export interface FileRouteTypes {
     | '/partner/login'
     | '/portfolio/$categorySlug'
     | '/q/$token'
+    | '/verify-certificate/$code'
     | '/admin/commissions'
     | '/admin/inquiries'
     | '/admin/partners'
@@ -338,6 +379,9 @@ export interface FileRouteTypes {
     | '/g/$token/$eventSlug/$albumSlug'
     | '/admin/capacity'
     | '/admin/clients'
+    | '/admin/crm/$contactId'
+    | '/admin/crm'
+    | '/admin/payments'
     | '/admin/packages'
     | '/admin/quotes'
     | '/g/$token/$eventSlug'
@@ -353,6 +397,7 @@ export interface FileRouteTypes {
     | '/partner/login'
     | '/portfolio_/$categorySlug'
     | '/q/$token'
+    | '/verify-certificate/$code'
     | '/_authenticated/admin/commissions'
     | '/_authenticated/admin/inquiries'
     | '/_authenticated/admin/partners'
@@ -364,6 +409,9 @@ export interface FileRouteTypes {
     | '/g/$token/'
     | '/_authenticated/admin/albums/$albumId'
     | '/_authenticated/admin/clients/$clientId'
+    | '/_authenticated/admin/crm/$contactId'
+    | '/_authenticated/admin/crm/'
+    | '/_authenticated/admin/payments'
     | '/_authenticated/admin/events/$eventId'
     | '/g/$token/$eventSlug/$albumSlug'
     | '/_authenticated/admin/capacity/'
@@ -384,6 +432,7 @@ export interface RootRouteChildren {
   PartnerLoginRoute: typeof PartnerLoginRoute
   PortfolioCategorySlugRoute: typeof PortfolioCategorySlugRoute
   QTokenRoute: typeof QTokenRoute
+  VerifyCertificateCodeRoute: typeof VerifyCertificateCodeRoute
   GTokenIndexRoute: typeof GTokenIndexRoute
   GTokenEventSlugAlbumSlugRoute: typeof GTokenEventSlugAlbumSlugRoute
   GTokenEventSlugIndexRoute: typeof GTokenEventSlugIndexRoute
@@ -459,6 +508,13 @@ declare module '@tanstack/react-router' {
       path: '/q/$token'
       fullPath: '/q/$token'
       preLoaderRoute: typeof QTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/verify-certificate/$code': {
+      id: '/verify-certificate/$code'
+      path: '/verify-certificate/$code'
+      fullPath: '/verify-certificate/$code'
+      preLoaderRoute: typeof VerifyCertificateCodeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_authenticated/admin/': {
@@ -552,6 +608,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminClientsClientIdRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/admin/crm/': {
+      id: '/_authenticated/admin/crm/'
+      path: '/admin/crm'
+      fullPath: '/admin/crm/'
+      preLoaderRoute: typeof AuthenticatedAdminCrmIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/admin/payments': {
+      id: '/_authenticated/admin/payments'
+      path: '/admin/payments'
+      fullPath: '/admin/payments'
+      preLoaderRoute: typeof AuthenticatedAdminPaymentsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/admin/crm/$contactId': {
+      id: '/_authenticated/admin/crm/$contactId'
+      path: '/admin/crm/$contactId'
+      fullPath: '/admin/crm/$contactId'
+      preLoaderRoute: typeof AuthenticatedAdminCrmContactIdRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/admin/events/$eventId': {
       id: '/_authenticated/admin/events/$eventId'
       path: '/admin/events/$eventId'
@@ -604,6 +681,9 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedAdminEventsEventIdRoute: typeof AuthenticatedAdminEventsEventIdRoute
   AuthenticatedAdminCapacityIndexRoute: typeof AuthenticatedAdminCapacityIndexRoute
   AuthenticatedAdminClientsIndexRoute: typeof AuthenticatedAdminClientsIndexRoute
+  AuthenticatedAdminCrmIndexRoute: typeof AuthenticatedAdminCrmIndexRoute
+  AuthenticatedAdminCrmContactIdRoute: typeof AuthenticatedAdminCrmContactIdRoute
+  AuthenticatedAdminPaymentsRoute: typeof AuthenticatedAdminPaymentsRoute
   AuthenticatedAdminPackagesIndexRoute: typeof AuthenticatedAdminPackagesIndexRoute
   AuthenticatedAdminQuotesIndexRoute: typeof AuthenticatedAdminQuotesIndexRoute
 }
@@ -623,6 +703,9 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAdminEventsEventIdRoute: AuthenticatedAdminEventsEventIdRoute,
   AuthenticatedAdminCapacityIndexRoute: AuthenticatedAdminCapacityIndexRoute,
   AuthenticatedAdminClientsIndexRoute: AuthenticatedAdminClientsIndexRoute,
+  AuthenticatedAdminCrmIndexRoute: AuthenticatedAdminCrmIndexRoute,
+  AuthenticatedAdminCrmContactIdRoute: AuthenticatedAdminCrmContactIdRoute,
+  AuthenticatedAdminPaymentsRoute: AuthenticatedAdminPaymentsRoute,
   AuthenticatedAdminPackagesIndexRoute: AuthenticatedAdminPackagesIndexRoute,
   AuthenticatedAdminQuotesIndexRoute: AuthenticatedAdminQuotesIndexRoute,
 }
@@ -641,6 +724,7 @@ const rootRouteChildren: RootRouteChildren = {
   PartnerLoginRoute: PartnerLoginRoute,
   PortfolioCategorySlugRoute: PortfolioCategorySlugRoute,
   QTokenRoute: QTokenRoute,
+  VerifyCertificateCodeRoute: VerifyCertificateCodeRoute,
   GTokenIndexRoute: GTokenIndexRoute,
   GTokenEventSlugAlbumSlugRoute: GTokenEventSlugAlbumSlugRoute,
   GTokenEventSlugIndexRoute: GTokenEventSlugIndexRoute,

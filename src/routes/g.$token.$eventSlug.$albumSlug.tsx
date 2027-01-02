@@ -12,6 +12,7 @@ import { Watermark, type WatermarkPosition } from "@/components/Watermark";
 import JSZip from "jszip";
 import { galleryThemeStyle } from "@/lib/gallery-theme";
 import { PhysicalAlbumPreview } from "@/components/PhysicalAlbumPreview";
+import { submitPublicAccessTermsDecision } from "@/lib/access-terms.functions";
 
 export const Route = createFileRoute("/g/$token/$eventSlug/$albumSlug")({
   ssr: false,
@@ -28,6 +29,16 @@ export const Route = createFileRoute("/g/$token/$eventSlug/$albumSlug")({
   }),
   component: AlbumGallery,
 });
+
+function accessSessionKey(token: string, eventSlug: string, albumSlug: string) {
+  return `album-access-session:${token}:${eventSlug}:${albumSlug}`;
+}
+
+function createVisitorSessionToken() {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
 
 function grantKey(token: string, eventSlug: string, albumSlug: string) {
   return `album-grant:${token}:${eventSlug}:${albumSlug}`;
@@ -71,6 +82,12 @@ function AlbumGallery() {
   const fetchFeedback = useServerFn(getAlbumFeedback);
   const saveFeedback = useServerFn(saveAlbumFeedback);
   const [isDownloadingAll, setIsDownloadingAll] = useState(false);
+  const [visitorSessionToken, setVisitorSessionToken] = useState<string | null>(() =>
+    typeof window === "undefined" ? null : window.localStorage.getItem(accessSessionKey(token, eventSlug, albumSlug)),
+  );
+  const [accessDecision, setAccessDecision] = useState<"refused" | null>(null);
+  const [accessConfirmed, setAccessConfirmed] = useState(false);
+  const [isSubmittingAccess, setIsSubmittingAccess] = useState(false);
 
   const [grant, setGrant] = useState<string | null>(() =>
     typeof window === "undefined"
@@ -85,18 +102,18 @@ function AlbumGallery() {
   const [feedbackMessage, setFeedbackMessage] = useState("");
   const [feedbackEditing, setFeedbackEditing] = useState(false);
 
-  const queryKey = ["galerie", token, eventSlug, albumSlug, grant];
+  const queryKey = ["galerie", token, eventSlug, albumSlug, grant, visitorSessionToken];
   const { data, isLoading, isError } = useQuery({
     queryKey,
-    queryFn: () => fetchAlbum({ data: { token, eventSlug, albumSlug, grant } }),
+    queryFn: () => fetchAlbum({ data: { token, eventSlug, albumSlug, grant, visitorSessionToken } }),
     retry: false,
   });
 
 
   const { data: feedback } = useQuery({
-    queryKey: ["gallery-feedback", token, eventSlug, albumSlug, grant],
-    queryFn: () => fetchFeedback({ data: { token, eventSlug, albumSlug, grant } }),
-    enabled: !!data && !data.locked,
+    queryKey: ["gallery-feedback", token, eventSlug, albumSlug, grant, visitorSessionToken],
+    queryFn: () => fetchFeedback({ data: { token, eventSlug, albumSlug, grant, visitorSessionToken } }),
+    enabled: !!data && !data.locked && !data.accessRequired,
     retry: false,
   });
 
@@ -108,12 +125,13 @@ function AlbumGallery() {
           eventSlug,
           albumSlug,
           grant,
+          visitorSessionToken,
           rating: feedbackRating,
           message: feedbackMessage.trim(),
         },
       }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["gallery-feedback", token, eventSlug, albumSlug, grant] });
+      queryClient.invalidateQueries({ queryKey: ["gallery-feedback", token, eventSlug, albumSlug, grant, visitorSessionToken] });
       setFeedbackEditing(false);
       toast.success("Feedback-ul tău a fost salvat.");
     },
@@ -141,14 +159,42 @@ function AlbumGallery() {
 
   const favoriteMutation = useMutation({
     mutationFn: (v: { mediaId: string; favorite: boolean }) =>
-      favorite({ data: { token, mediaId: v.mediaId, favorite: v.favorite, grant } }),
+      favorite({ data: { token, mediaId: v.mediaId, favorite: v.favorite, grant, visitorSessionToken } }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey }),
     onError: (error) => toast.error(error instanceof Error ? error.message : "Selecția ta nu a putut fi salvată."),
   });
 
+
+  async function decideAccessTerms(decision: "accepted" | "refused") {
+    if (!data?.accessRequired) return;
+    const sessionToken = decision === "accepted" ? createVisitorSessionToken() : createVisitorSessionToken();
+    try {
+      await submitPublicAccessTermsDecision({
+        data: {
+          token, eventSlug, albumSlug,
+          visitorSessionToken: sessionToken,
+          decision,
+          generalVersionId: data.accessGeneralVersionId ?? null,
+          albumVersionId: data.accessAlbumVersionId ?? null,
+        },
+      });
+      if (decision === "accepted") {
+        window.localStorage.setItem(accessSessionKey(token, eventSlug, albumSlug), sessionToken);
+        setVisitorSessionToken(sessionToken);
+        setAccessDecision(null);
+        setAccessConfirmed(true);
+        await queryClient.invalidateQueries({ queryKey: ["galerie", token, eventSlug, albumSlug] });
+      } else {
+        setAccessDecision("refused");
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Nu am putut înregistra decizia.");
+    }
+  }
+
   async function startDownload(item: LightboxItem) {
     try {
-      const result = await download({ data: { token, mediaId: item.id, grant } });
+      const result = await download({ data: { token, mediaId: item.id, grant, visitorSessionToken } });
       const a = document.createElement("a");
       a.href = result.url;
       a.download = result.filename;
@@ -171,7 +217,7 @@ function AlbumGallery() {
 
     try {
       const result = await downloadAll({
-        data: { token, eventSlug, albumSlug, grant, mediaIds },
+        data: { token, eventSlug, albumSlug, grant, mediaIds, visitorSessionToken },
       });
 
       if (result.files.length === 0) {
@@ -265,6 +311,36 @@ function AlbumGallery() {
       <ArrowLeft className="h-3.5 w-3.5" /> {data.event.title}
     </Link>
   );
+
+
+  if (data.accessRequired) {
+    return (
+      <div className="min-h-screen bg-background px-4 py-10 sm:px-6" style={galleryThemeStyle(data.galleryTheme)}>
+        <main className="mx-auto max-w-3xl rounded-3xl border border-border bg-card p-6 shadow-sm sm:p-10">
+          <p className="text-[10px] uppercase tracking-[0.24em] text-muted-foreground">TehnoBootStudio · Acces album</p>
+          <h1 className="mt-3 font-serif text-3xl font-light">{data.album.title}</h1>
+          <p className="mt-3 text-sm leading-6 text-muted-foreground">Pentru a continua, citește și confirmă toate condițiile aplicabile acestui album.</p>
+          <div className="mt-7 space-y-6">
+            {(data.accessTerms ?? []).map((term: {id:string;scope:string;versionNumber:number;body:string}) => (
+              <section key={term.id} className="rounded-2xl border border-border/70 p-5">
+                <h2 className="text-xs font-semibold uppercase tracking-[0.16em]">{term.scope === "general" ? "Condiții generale" : "Condiții suplimentare ale albumului"} · v{term.versionNumber}</h2>
+                <div className="mt-4 whitespace-pre-wrap text-sm leading-7">{term.body}</div>
+              </section>
+            ))}
+          </div>
+          <label className="mt-7 flex items-start gap-3 text-sm leading-6">
+            <input type="checkbox" checked={accessConfirmed} onChange={(e) => setAccessConfirmed(e.target.checked)} className="mt-1 h-4 w-4" />
+            <span>Confirm că am citit și accept toate condițiile de acces afișate mai sus.</span>
+          </label>
+          {accessDecision === "refused" ? <p className="mt-4 text-sm text-destructive">Ai refuzat condițiile. Accesul la fotografii rămâne blocat.</p> : null}
+          <div className="mt-7 flex flex-wrap gap-3">
+            <button type="button" disabled={!accessConfirmed || isSubmittingAccess} onClick={() => void decideAccessTerms("accepted")} className="rounded-full bg-foreground px-6 py-3 text-xs font-medium uppercase tracking-[0.14em] text-background disabled:opacity-40">{isSubmittingAccess?"Se înregistrează…":"Accept condițiile"}</button>
+            <button type="button" disabled={isSubmittingAccess} onClick={() => void decideAccessTerms("refused")} className="rounded-full border border-border px-6 py-3 text-xs font-medium uppercase tracking-[0.14em]">Refuz</button>
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   if (data.locked) {
     return (
@@ -384,6 +460,7 @@ function AlbumGallery() {
             eventSlug={eventSlug}
             albumSlug={albumSlug}
             grant={grant}
+            visitorSessionToken={visitorSessionToken}
             albumTitle={data.album.title}
             eventTitle={data.event.title}
             photos={data.media.filter((m) => m.type !== "video").map((m) => ({ id: m.id, filename: m.filename, previewUrl: m.previewUrl }))}

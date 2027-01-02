@@ -49,6 +49,53 @@ async function recordClientActivity(
   }
 }
 
+
+async function checkAlbumAccessTerms(
+  admin: Ctx["admin"],
+  albumId: string,
+  clientId: string,
+  visitorSessionToken?: string | null,
+ ) {
+  const accessDb = admin as any;
+  const [globalResult, albumSettingResult] = await Promise.all([
+    accessDb.from("album_access_terms_settings").select("enabled,current_general_version_id").eq("id", true).maybeSingle(),
+    accessDb.from("album_access_terms_album_settings").select("enabled,current_version_id").eq("album_id", albumId).maybeSingle(),
+  ]);
+  if (globalResult.error || albumSettingResult.error) throw new Error("Nu am putut verifica regulile de acces. Accesul la album a fost blocat preventiv.");
+  const global = globalResult.data;
+  const albumSetting = albumSettingResult.data;
+  if (global?.enabled && !global.current_general_version_id) throw new Error("Configurația condițiilor generale este incompletă. Accesul este blocat preventiv.");
+  if (albumSetting?.enabled && !albumSetting.current_version_id) throw new Error("Configurația condițiilor albumului este incompletă. Accesul este blocat preventiv.");
+  const generalVersionId = global?.enabled ? global.current_general_version_id : null;
+  const albumVersionId = albumSetting?.enabled ? albumSetting.current_version_id : null;
+  if (!generalVersionId && !albumVersionId) return { required: false as const, accepted: true as const, terms: [] as any[] };
+
+  if (visitorSessionToken && visitorSessionToken.length >= 32) {
+    const { createHash } = await import("node:crypto");
+    const sessionHash = createHash("sha256").update(visitorSessionToken, "utf8").digest("hex");
+    const { data: session } = await accessDb.from("album_access_sessions")
+      .select("id,general_version_id,album_version_id")
+      .eq("album_id", albumId).eq("client_id", clientId)
+      .eq("session_token_hash", sessionHash).is("revoked_at", null).maybeSingle();
+    if (session && session.general_version_id === generalVersionId && session.album_version_id === albumVersionId) {
+      return { required: true as const, accepted: true as const, terms: [] as any[] };
+    }
+  }
+
+  const ids = [generalVersionId, albumVersionId].filter(Boolean);
+  const { data: versions, error } = await accessDb.from("album_access_terms_versions")
+    .select("id,scope,version_number,body,content_sha256").in("id", ids);
+  if (error) throw new Error("Nu am putut verifica termenii de acces.");
+  return {
+    required: true as const,
+    accepted: false as const,
+    terms: (versions ?? []).sort((a: any, b: any) => a.scope === "general" ? -1 : b.scope === "general" ? 1 : 0)
+      .map((v: any) => ({ id: v.id, scope: v.scope, versionNumber: v.version_number, body: v.body, sha256: v.content_sha256 })),
+    generalVersionId,
+    albumVersionId,
+  };
+}
+
 async function resolveClient(token: string): Promise<Ctx> {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { hashClientToken } = await import("./gallery-crypto.server");
@@ -90,7 +137,23 @@ export const getClientGallery = createServerFn({ method: "POST" })
       .eq("client_id", clientRow.id)
       .order("event_date", { ascending: false });
 
-    const explicitCoverPaths = (events ?? []).map((e) => e.cover_image);
+    const accessDb = admin as any;
+    const { data: globalTermsForGallery, error: globalTermsError } = await accessDb.from("album_access_terms_settings").select("enabled").eq("id", true).maybeSingle();
+    if (globalTermsError) throw new Error("Nu am putut verifica regulile de acces.");
+    const { data: albumIdsForGallery } = (events ?? []).length
+      ? await admin.from("albums").select("id,event_id").in("event_id", (events ?? []).map((e:any)=>e.id))
+      : { data: [] };
+    const { data: albumTermsForGallery } = (albumIdsForGallery ?? []).length
+      ? await accessDb.from("album_access_terms_album_settings").select("album_id").in("album_id", (albumIdsForGallery ?? []).map((a:any)=>a.id)).eq("enabled",true)
+      : {data:[]};
+    const gatedEventIds = new Set<string>();
+    if (globalTermsForGallery?.enabled === true) {
+      for (const event of events ?? []) gatedEventIds.add(event.id);
+    } else {
+      const gatedAlbumIds = new Set((albumTermsForGallery ?? []).map((item:any)=>item.album_id));
+      for (const album of albumIdsForGallery ?? []) if (gatedAlbumIds.has(album.id)) gatedEventIds.add(album.event_id);
+    }
+    const explicitCoverPaths = (events ?? []).map((event) => gatedEventIds.has(event.id) ? null : event.cover_image);
 
     const fallbackMedia = await Promise.all(
       (events ?? []).map(async (event) => {
@@ -163,12 +226,16 @@ export const getEventGallery = createServerFn({ method: "POST" })
       .order("sort_order", { ascending: true })
       .order("created_at", { ascending: true });
 
-    const coverPaths = (albums ?? []).map((a) => (a.password_hash || a.access_code_enabled) ? null : a.cover_image);
+    // Album-card thumbnails are public previews for visitors who already possess
+    // the private gallery link. They remain visible regardless of album password,
+    // access code, or access-terms decision; the album content stays protected by
+    // getAlbumMedia and the other server-side authorization checks.
+    const coverPaths = (albums ?? []).map((a) => a.cover_image);
 
     // If an album has no explicit cover, use its first photo thumbnail.
     const fallbackMedia = await Promise.all(
       (albums ?? []).map(async (a) => {
-        if (a.password_hash || a.access_code_enabled || a.cover_image) return null;
+        if (a.cover_image) return null;
         const { data: first } = await admin
           .from("media")
           .select("thumbnail_file_path")
@@ -256,6 +323,7 @@ export const getAlbumMedia = createServerFn({ method: "POST" })
         eventSlug: z.string(),
         albumSlug: z.string(),
         grant: z.string().nullish(),
+        visitorSessionToken: z.string().min(32).max(200).nullish(),
       })
       .parse(input),
   )
@@ -279,6 +347,8 @@ export const getAlbumMedia = createServerFn({ method: "POST" })
       .maybeSingle();
     if (!album) throw new Error("Gallery not found");
 
+    const accessTerms = await checkAlbumAccessTerms(admin, album.id, clientRow.id, data.visitorSessionToken);
+
     const base = {
       album: {
         slug: album.slug,
@@ -301,7 +371,15 @@ export const getAlbumMedia = createServerFn({ method: "POST" })
       event: { slug: event.slug, title: event.title, eventDate: event.event_date },
       clientName: clientRow.name,
       galleryTheme: clientRow.gallery_theme ?? "editorial",
+      accessRequired: accessTerms.required && !accessTerms.accepted,
+      accessTerms: accessTerms.terms,
+      accessGeneralVersionId: accessTerms.required && !accessTerms.accepted ? accessTerms.generalVersionId : null,
+      accessAlbumVersionId: accessTerms.required && !accessTerms.accepted ? accessTerms.albumVersionId : null,
     };
+
+    if (accessTerms.required && !accessTerms.accepted) {
+      return { ...base, locked: false as const, media: [] };
+    }
 
     if ((album.password_hash || album.access_code_enabled) && !(await verifyAlbumGrant(data.grant, album.id, tokenHash))) {
       await recordClientActivity(admin, clientRow.id, 0, 0, { action: "album_locked_view", eventId: event.id, albumId: album.id });
@@ -347,7 +425,7 @@ export const getAlbumMedia = createServerFn({ method: "POST" })
 
 export const getOriginalDownloadUrl = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) =>
-    tokenInput.extend({ mediaId: z.string().uuid(), grant: z.string().nullish() }).parse(input),
+    tokenInput.extend({ mediaId: z.string().uuid(), grant: z.string().nullish(), visitorSessionToken: z.string().min(32).max(200).nullish() }).parse(input),
   )
   .handler(async ({ data }) => {
     const { admin, clientRow, tokenHash } = await resolveClient(data.token);
@@ -374,6 +452,8 @@ export const getOriginalDownloadUrl = createServerFn({ method: "POST" })
     if (!media || !album || album.events.client_id !== clientRow.id) {
       throw new Error("Not found");
     }
+    const access = await checkAlbumAccessTerms(admin, album.id, clientRow.id, data.visitorSessionToken);
+    if (access.required && !access.accepted) throw new Error("Trebuie să accepți condițiile de acces înainte de descărcare.");
     if (!album.allow_downloads) throw new Error("Downloads are disabled for this album");
     if ((album.password_hash || album.access_code_enabled) && !(await verifyAlbumGrant(data.grant, album.id, tokenHash))) {
       throw new Error("Album is locked");
@@ -407,6 +487,7 @@ export const getAlbumDownloadUrls = createServerFn({ method: "POST" })
         albumSlug: z.string(),
         grant: z.string().nullish(),
         mediaIds: z.array(z.string().uuid()).max(2000).optional(),
+        visitorSessionToken: z.string().min(32).max(200).nullish(),
       })
       .parse(input),
   )
@@ -483,7 +564,7 @@ export const getAlbumDownloadUrls = createServerFn({ method: "POST" })
 
 export const getAlbumFeedback = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) =>
-    tokenInput.extend({ eventSlug: z.string(), albumSlug: z.string(), grant: z.string().nullish() }).parse(input),
+    tokenInput.extend({ eventSlug: z.string(), albumSlug: z.string(), grant: z.string().nullish(), visitorSessionToken: z.string().min(32).max(200).nullish() }).parse(input),
   )
   .handler(async ({ data }) => {
     const { admin, clientRow, tokenHash } = await resolveClient(data.token);
@@ -503,6 +584,8 @@ export const getAlbumFeedback = createServerFn({ method: "POST" })
       .eq("slug", data.albumSlug)
       .maybeSingle();
     if (!album) throw new Error("Gallery not found");
+    const access = await checkAlbumAccessTerms(admin, album.id, clientRow.id, data.visitorSessionToken);
+    if (access.required && !access.accepted) throw new Error("Trebuie să accepți condițiile de acces.");
     if ((album.password_hash || album.access_code_enabled) && !(await verifyAlbumGrant(data.grant, album.id, tokenHash))) {
       throw new Error("Album is locked");
     }
@@ -523,6 +606,7 @@ export const saveAlbumFeedback = createServerFn({ method: "POST" })
       eventSlug: z.string(),
       albumSlug: z.string(),
       grant: z.string().nullish(),
+      visitorSessionToken: z.string().min(32).max(200).nullish(),
       rating: z.number().int().min(1).max(5),
       message: z.string().trim().max(2000),
     }).parse(input),
@@ -545,6 +629,8 @@ export const saveAlbumFeedback = createServerFn({ method: "POST" })
       .eq("slug", data.albumSlug)
       .maybeSingle();
     if (!album) throw new Error("Gallery not found");
+    const access = await checkAlbumAccessTerms(admin, album.id, clientRow.id, data.visitorSessionToken);
+    if (access.required && !access.accepted) throw new Error("Trebuie să accepți condițiile de acces.");
     if ((album.password_hash || album.access_code_enabled) && !(await verifyAlbumGrant(data.grant, album.id, tokenHash))) {
       throw new Error("Album is locked");
     }
@@ -562,7 +648,7 @@ export const saveAlbumFeedback = createServerFn({ method: "POST" })
 
 export const toggleFavorite = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) =>
-    tokenInput.extend({ mediaId: z.string().uuid(), favorite: z.boolean(), grant: z.string().nullish() }).parse(input),
+    tokenInput.extend({ mediaId: z.string().uuid(), favorite: z.boolean(), grant: z.string().nullish(), visitorSessionToken: z.string().min(32).max(200).nullish() }).parse(input),
   )
   .handler(async ({ data }) => {
     const { admin, clientRow, tokenHash } = await resolveClient(data.token);
@@ -578,6 +664,8 @@ export const toggleFavorite = createServerFn({ method: "POST" })
 
     const album = media?.albums as { id: string; password_hash: string | null; access_code_enabled: boolean; selection_enabled: boolean; selection_limit: number | null; events: { client_id: string } } | undefined;
     if (!album) throw new Error("Not found");
+    const access = await checkAlbumAccessTerms(admin, album.id, clientRow.id, data.visitorSessionToken);
+    if (access.required && !access.accepted) throw new Error("Trebuie să accepți condițiile de acces.");
     if ((album.password_hash || album.access_code_enabled) && !(await verifyAlbumGrant(data.grant, album.id, tokenHash))) throw new Error("Album is locked");
 
     if (data.favorite) {
@@ -634,6 +722,7 @@ export const submitPhysicalAlbumOrder = createServerFn({ method: "POST" })
     eventSlug: z.string().min(1).max(200),
     albumSlug: z.string().min(1).max(200),
     grant: z.string().nullish(),
+    visitorSessionToken: z.string().min(32).max(200).nullish(),
     fullName: z.string().trim().min(2).max(160),
     email: z.string().trim().email().max(254),
     phone: z.string().trim().max(40).default(""),
@@ -651,6 +740,8 @@ export const submitPhysicalAlbumOrder = createServerFn({ method: "POST" })
       .select("id,slug,title,password_hash,access_code_enabled")
       .eq("event_id", event.id).eq("slug", data.albumSlug).maybeSingle();
     if (albumError || !album) throw new Error("Albumul privat nu a fost găsit.");
+    const access = await checkAlbumAccessTerms(admin, album.id, clientRow.id, data.visitorSessionToken);
+    if (access.required && !access.accepted) throw new Error("Trebuie să accepți condițiile de acces.");
     if ((album.password_hash || album.access_code_enabled) && !(await verifyAlbumGrant(data.grant, album.id, tokenHash))) {
       throw new Error("Introdu parola albumului înainte de a trimite comanda.");
     }

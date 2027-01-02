@@ -1,0 +1,217 @@
+import { createServerFn } from "@tanstack/react-start";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { z } from "zod";
+
+type AuthContext = {
+  supabase: { rpc: (fn: "has_role", args: { _user_id: string; _role: "admin" }) => Promise<{ data: unknown }> };
+  userId: string;
+};
+
+async function adminDb(context: AuthContext) {
+  const { data } = await context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" });
+  if (data !== true) throw new Error("Acces permis exclusiv administratorilor.");
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  return supabaseAdmin as any;
+}
+
+const uuid = z.string().uuid();
+const reason = z.string().trim().min(3).max(1000);
+export const accessTermsAdminGet = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ albumId: uuid.optional() }).parse(input ?? {}))
+  .handler(async ({ data, context }) => {
+    const db = await adminDb(context as unknown as AuthContext);
+    const [settings, general, albumSettings, albumVersions, sessions, history, generalSessions] = await Promise.all([
+      db.from("album_access_terms_settings").select("*").eq("id", true).maybeSingle(),
+      db.from("album_access_terms_versions").select("id,scope,version_number,body,status,reason,content_sha256,created_by,created_at,published_by,published_at").eq("scope","general").order("version_number",{ascending:false}).limit(100),
+      data.albumId ? db.from("album_access_terms_album_settings").select("*").eq("album_id",data.albumId).maybeSingle() : Promise.resolve({data:null,error:null}),
+      data.albumId ? db.from("album_access_terms_versions").select("id,scope,album_id,version_number,body,status,reason,content_sha256,created_by,created_at,published_by,published_at").eq("album_id",data.albumId).order("version_number",{ascending:false}).limit(100) : Promise.resolve({data:[],error:null}),
+      data.albumId ? db.from("album_access_sessions").select("id,client_id,accepted_at,revoked_at,revoked_by,general_version_id,album_version_id,revocation_reason").eq("album_id",data.albumId).order("accepted_at",{ascending:false}).limit(500) : Promise.resolve({data:[],error:null}),
+      data.albumId ? db.from("album_access_history").select("*").in("album_id",[data.albumId,"00000000-0000-0000-0000-000000000000"]).order("occurred_at",{ascending:false}).limit(500) : Promise.resolve({data:[],error:null}),
+      db.from("album_access_sessions").select("general_version_id").not("general_version_id","is",null).limit(10000),
+    ]);
+    for (const result of [settings,general,albumSettings,albumVersions,sessions,history,generalSessions]) if (result.error) throw new Error("Nu am putut încărca administrarea condițiilor.");
+    const drafts = [...(general.data ?? []), ...(albumVersions.data ?? [])].filter((v:any) => v.status === "draft");
+    return { settings: settings.data, generalVersions: general.data ?? [], albumSettings: albumSettings.data, albumVersions: albumVersions.data ?? [], sessions: sessions.data ?? [], generalSessions: generalSessions.data ?? [], history: history.data ?? [], drafts };
+  });
+
+export const accessTermsSaveDraft = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ scope:z.enum(["general","album"]), albumId:uuid.optional(), body:z.string().trim().min(1).max(20000) }).refine(v => (v.scope === "general" && !v.albumId) || (v.scope === "album" && !!v.albumId)).parse(input))
+  .handler(async ({ data, context }) => {
+    const db = await adminDb(context as unknown as AuthContext);
+    const scope = data.scope;
+    const albumId = data.albumId ?? null;
+    const { data: existing, error: findError } = await db.from("album_access_terms_versions").select("id,version_number").eq("scope",scope).match(scope === "album" ? {album_id:albumId} : {}).eq("status","draft").order("version_number",{ascending:false}).limit(1).maybeSingle();
+    if (findError) throw new Error("Nu am putut încărca ciorna.");
+    const { createHash } = await import("node:crypto");
+    const digest = createHash("sha256").update(data.body,"utf8").digest("hex");
+    if (existing) {
+      const { error } = await db.from("album_access_terms_versions").update({body:data.body,content_sha256:digest}).eq("id",existing.id);
+      if (error) throw new Error("Nu am putut salva ciorna.");
+      return {id:existing.id,versionNumber:existing.version_number};
+    }
+    const { data: latest, error: latestError } = await db.from("album_access_terms_versions").select("version_number").eq("scope",scope).match(scope === "album" ? {album_id:albumId} : {}).order("version_number",{ascending:false}).limit(1).maybeSingle();
+    if (latestError) throw new Error("Nu am putut determina versiunea următoare.");
+    const versionNumber = (latest?.version_number ?? 0) + 1;
+    const { data: row,error } = await db.from("album_access_terms_versions").insert({scope,album_id:albumId,version_number:versionNumber,body:data.body,status:"draft",content_sha256:digest,created_by:(context as any).userId}).select("id").single();
+    if (error || !row) throw new Error("Nu am putut crea ciorna.");
+    return {id:row.id,versionNumber};
+  });
+
+export const accessTermsPublish = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ versionId:uuid, reason }).parse(input))
+  .handler(async ({ data, context }) => {
+    const db = await adminDb(context as unknown as AuthContext);
+    const { data: ok, error } = await db.rpc("publish_album_access_terms_version", {
+      p_version_id:data.versionId,
+      p_actor_user_id:(context as any).userId,
+      p_reason:data.reason,
+    });
+    if (error) throw new Error(`Publicarea condițiilor a eșuat: ${error.message}`);
+    if (ok !== true) throw new Error("Publicarea condițiilor nu a fost confirmată de baza de date.");
+    return {ok:true};
+  });
+
+export const accessTermsSetEnabled = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ scope:z.enum(["global","album"]), albumId:uuid.optional(), enabled:z.boolean(), reason }).refine(v => (v.scope === "global" && !v.albumId) || (v.scope === "album" && !!v.albumId)).parse(input))
+  .handler(async ({ data, context }) => {
+    const db = await adminDb(context as unknown as AuthContext);
+    const { data: count, error } = await db.rpc("set_album_access_terms_enabled", {
+      p_scope:data.scope,p_album_id:data.albumId??null,p_enabled:data.enabled,
+      p_actor_user_id:(context as any).userId,p_reason:data.reason,
+    });
+    if(error) throw new Error("Nu am putut actualiza setarea condițiilor.");
+    return {ok:true,affectedAlbums:count??0};
+  });
+
+export const accessTermsRevokeSession = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ sessionId:uuid, reason }).parse(input))
+  .handler(async ({ data, context }) => {
+    const db = await adminDb(context as unknown as AuthContext);
+    const { data: session,error } = await db.from("album_access_sessions").select("album_id").eq("id",data.sessionId).maybeSingle();
+    if (error || !session) throw new Error("Sesiunea nu a fost găsită.");
+    const { data: ok,error:rpcError } = await db.rpc("revoke_album_access_session",{p_session_id:data.sessionId,p_actor_user_id:(context as any).userId,p_reason:data.reason});
+    if (rpcError || !ok) throw new Error("Sesiunea nu a putut fi revocată.");
+    return {ok:true,albumId:session.album_id};
+  });
+
+export const accessTermsRevokeAlbumSessions = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ albumId:uuid, reason }).parse(input))
+  .handler(async ({ data, context }) => {
+    const db = await adminDb(context as unknown as AuthContext);
+    const { data: count,error } = await db.rpc("revoke_album_access_sessions",{p_album_id:data.albumId,p_actor_user_id:(context as any).userId,p_reason:data.reason});
+    if (error) throw new Error("Sesiunile nu au putut fi revocate.");
+    return {revokedCount:count ?? 0};
+  });
+
+export const accessTermsVerifyHistory = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ albumId:uuid }).parse(input))
+  .handler(async ({ data, context }) => {
+    const db = await adminDb(context as unknown as AuthContext);
+    const [albumResult,globalResult] = await Promise.all([
+      db.rpc("verify_album_access_history",{p_album_id:data.albumId}),
+      db.rpc("verify_album_access_history",{p_album_id:"00000000-0000-0000-0000-000000000000"}),
+    ]);
+    if(albumResult.error||globalResult.error) throw new Error("Verificarea integrității a eșuat.");
+    const album=albumResult.data?.[0]??{is_valid:true,checked_count:0,first_invalid_id:null};
+    const global=globalResult.data?.[0]??{is_valid:true,checked_count:0,first_invalid_id:null};
+    return {
+      is_valid:album.is_valid&&global.is_valid,
+      checked_count:Number(album.checked_count??0)+Number(global.checked_count??0),
+      first_invalid_id:album.first_invalid_id??global.first_invalid_id??null,
+      album_is_valid:album.is_valid,
+      global_is_valid:global.is_valid,
+    };
+  });
+
+export const getPublicAccessTerms = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) => z.object({token:z.string().min(20).max(200),eventSlug:z.string().min(1).max(120),albumSlug:z.string().min(1).max(120)}).parse(input))
+  .handler(async ({ data }) => {
+    const { supabaseAdmin: rawAdmin } = await import("@/integrations/supabase/client.server");
+    const supabaseAdmin = rawAdmin as any;
+    const { hashClientToken } = await import("./gallery-crypto.server");
+    const tokenHash = await hashClientToken(data.token);
+    const { data: client } = await supabaseAdmin.from("clients").select("id").eq("token_hash",tokenHash).maybeSingle();
+    if (!client) throw new Error("Gallery not found");
+    const { data: event } = await supabaseAdmin.from("events").select("id").eq("client_id",client.id).eq("slug",data.eventSlug).maybeSingle();
+    if (!event) throw new Error("Gallery not found");
+    const { data: album } = await supabaseAdmin.from("albums").select("id,title").eq("event_id",event.id).eq("slug",data.albumSlug).maybeSingle();
+    if (!album) throw new Error("Gallery not found");
+    const [{data:global},{data:albumSetting}] = await Promise.all([
+      supabaseAdmin.from("album_access_terms_settings").select("enabled,current_general_version_id").eq("id",true).maybeSingle(),
+      supabaseAdmin.from("album_access_terms_album_settings").select("enabled,current_version_id").eq("album_id",album.id).maybeSingle()
+    ]);
+    const globalOn = global?.enabled === true && !!global.current_general_version_id;
+    const albumOn = albumSetting?.enabled === true && !!albumSetting.current_version_id;
+    if (!globalOn && !albumOn) return {required:false,albumId:album.id,albumTitle:album.title,terms:[]};
+    const ids = [globalOn ? global.current_general_version_id : null,albumOn ? albumSetting.current_version_id : null].filter(Boolean);
+    const {data:versions,error} = await supabaseAdmin.from("album_access_terms_versions").select("id,scope,version_number,body,content_sha256").in("id",ids);
+    if (error) throw new Error("Nu am putut încărca termenii de acces.");
+    return {required:true,albumId:album.id,albumTitle:album.title,terms:(versions ?? []).sort((a:any,b:any)=>a.scope==="general"?-1:1).map((v:any)=>({id:v.id,scope:v.scope,versionNumber:v.version_number,body:v.body,sha256:v.content_sha256}))};
+  });
+
+export const submitPublicAccessTermsDecision = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) => z.object({
+    token:z.string().min(20).max(200),
+    eventSlug:z.string().min(1).max(120),
+    albumSlug:z.string().min(1).max(120),
+    visitorSessionToken:z.string().min(32).max(200),
+    decision:z.enum(["accepted","refused"]),
+    generalVersionId:uuid.nullable(),
+    albumVersionId:uuid.nullable()
+  }).parse(input))
+  .handler(async ({ data }) => {
+    const { supabaseAdmin: rawAdmin } = await import("@/integrations/supabase/client.server");
+    const supabaseAdmin = rawAdmin as any;
+    const { hashClientToken } = await import("./gallery-crypto.server");
+    const tokenHash = await hashClientToken(data.token);
+    const { createHash } = await import("node:crypto");
+    const sessionHash = createHash("sha256").update(data.visitorSessionToken,"utf8").digest("hex");
+    const { data: client } = await supabaseAdmin.from("clients").select("id").eq("token_hash",tokenHash).maybeSingle();
+    if (!client) throw new Error("Gallery not found");
+    const { data: event } = await supabaseAdmin.from("events").select("id").eq("client_id",client.id).eq("slug",data.eventSlug).maybeSingle();
+    if (!event) throw new Error("Gallery not found");
+    const { data: album } = await supabaseAdmin.from("albums").select("id").eq("event_id",event.id).eq("slug",data.albumSlug).maybeSingle();
+    if (!album) throw new Error("Gallery not found");
+    const { data: sessionId,error } = await supabaseAdmin.rpc("record_album_access_decision",{
+      p_album_id:album.id,
+      p_client_id:client.id,
+      p_session_token_hash:sessionHash,
+      p_decision:data.decision,
+      p_general_version_id:data.generalVersionId,
+      p_album_version_id:data.albumVersionId,
+    });
+    if(error) throw new Error(error.message.includes("Access terms changed")?"Condițiile s-au modificat. Reîncarcă pagina și verifică versiunea actuală.":"Decizia nu a putut fi înregistrată.");
+    return {accepted:data.decision==="accepted",sessionId:sessionId??null};
+  });
+
+export const accessTermsWithdrawCurrent = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({scope:z.enum(["global","album"]),albumId:uuid.optional(),reason}).refine(v=>(v.scope==="global"&&!v.albumId)||(v.scope==="album"&&!!v.albumId)).parse(input))
+  .handler(async ({data,context}) => {
+    const db=await adminDb(context as unknown as AuthContext);
+    const {data:ok,error}=await db.rpc("withdraw_album_access_terms",{
+      p_scope:data.scope,p_album_id:data.albumId??null,p_actor_user_id:(context as any).userId,p_reason:data.reason
+    });
+    if(error||ok!==true) throw new Error("Retragerea versiunii a eșuat.");
+    return {ok:true};
+  });
+
+export const accessTermsReactivateVersion = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({versionId:uuid,reason}).parse(input))
+  .handler(async ({data,context}) => {
+    const db=await adminDb(context as unknown as AuthContext);
+    const {data:rows,error}=await db.rpc("reactivate_album_access_terms_version",{
+      p_version_id:data.versionId,p_actor_user_id:(context as any).userId,p_reason:data.reason
+    });
+    if(error||!rows?.[0]) throw new Error("Reactivarea versiunii a eșuat.");
+    return {ok:true,versionId:rows[0].version_id,versionNumber:rows[0].version_number};
+  });
+
