@@ -69,10 +69,20 @@ export const crmGetContact = createServerFn({ method: "GET" })
     ]);
     if (contact.error || !contact.data) throw new Error("Persoana nu a fost găsită.");
     if (requests.error || history.error || notes.error) throw new Error("Nu am putut încărca istoricul CRM.");
+    const requestIds=(requests.data??[]).map((item:any)=>item.id);
+    const auditResult=requestIds.length
+      ? await db.from("crm_request_financial_audit").select("id,request_id,actor_id,old_amount,new_amount,reason,occurred_at").in("request_id",requestIds).order("occurred_at",{ascending:false})
+      : {data:[],error:null};
+    if(auditResult.error)throw new Error("Nu am putut încărca istoricul modificărilor financiare.");
+    const auditRows=auditResult.data??[];
+    const actorIds=[...new Set(auditRows.map((row:any)=>row.actor_id).filter(Boolean))] as string[];
+    const actorEntries=await Promise.all(actorIds.map(async(id)=>{const {data:user}=await db.auth.admin.getUserById(id);return [id,user?.user?.email??id] as const;}));
+    const actorLabels=new Map(actorEntries);
+    const requestsWithFinancialHistory=(requests.data??[]).map((item:any)=>({...item,financialHistory:auditRows.filter((row:any)=>row.request_id===item.id).map((row:any)=>({...row,actor_label:row.actor_id?actorLabels.get(row.actor_id)??row.actor_id:"Administrator necunoscut"}))}));
     const completed = (requests.data ?? []).filter((item: any) => item.status === "completed");
     const spent = completed.reduce((sum: number,item: any) => sum + Number(item.final_amount ?? 0),0);
     const score = Math.min(100,Math.min(completed.length,5)*10 + Math.min(Math.max(0,completed.length-1),3)*10 + Math.min(spent/100,20));
-    return {contact:contact.data,requests:requests.data ?? [],history:history.data ?? [],privateNotes:notes.data ?? [],loyaltyScore:Math.round(score),completedCount:completed.length,lifetimeValue:spent};
+    return {contact:contact.data,requests:requestsWithFinancialHistory,history:history.data ?? [],privateNotes:notes.data ?? [],loyaltyScore:Math.round(score),completedCount:completed.length,lifetimeValue:spent};
   });
 
 export const crmCreateContact = createServerFn({ method: "POST" })
