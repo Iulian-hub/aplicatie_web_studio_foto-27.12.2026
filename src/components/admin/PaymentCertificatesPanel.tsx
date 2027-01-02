@@ -58,7 +58,7 @@ function buildCertificatePdf(certificate:CertificateRecord,items:{description:st
   for(const method of certificate.payment_methods_snapshot){ctx.fillText(methodLabels[method.method]||method.method,left,y);ctx.textAlign="right";ctx.fillText(money(Number(method.amount)),right,y);ctx.textAlign="left";y+=36;}
   y+=12;ctx.font="bold 32px Arial";ctx.fillText("TOTAL ÎNCASAT",left,y);ctx.textAlign="right";ctx.fillText(money(certificate.total_received),right,y);ctx.textAlign="left";y+=70;
   ctx.font="24px Arial";y=wrapCanvasText(ctx,"Prezenta adeverință confirmă încasarea sumei menționate mai sus, reprezentând contravaloarea serviciilor indicate în prezentul document.",left,y,width,36);y+=20;
-  const qrSize=205;if(qrCanvas){ctx.drawImage(qrCanvas,right-qrSize,Math.min(y,canvas.height-qrSize-120),qrSize,qrSize);}
+  if(y>canvas.height-360)throw new Error("Documentul are prea multe servicii pentru o singură pagină. Redu numărul de poziții înainte de emitere.");\n  const qrSize=205;if(qrCanvas){ctx.drawImage(qrCanvas,right-qrSize,Math.min(y,canvas.height-qrSize-120),qrSize,qrSize);}
   ctx.font="19px Arial";wrapCanvasText(ctx,"Verificare online: "+verificationUrl,left,y,width-qrSize-30,28);
   if(certificate.include_client_signature_line){ctx.font="22px Arial";ctx.fillText("Semnătura clientului: __________________________",left,canvas.height-145);}
   ctx.font="18px Arial";ctx.fillStyle="#555";ctx.textAlign="center";ctx.fillText("Document verificabil prin codul QR. Păstrați exemplarul original.",620,canvas.height-75);
