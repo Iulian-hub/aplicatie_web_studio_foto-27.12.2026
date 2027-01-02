@@ -28,7 +28,7 @@ $$;
 CREATE OR REPLACE FUNCTION public.issue_payment_certificate(
   p_contact_id uuid, p_payment_ids uuid[], p_items jsonb,
   p_include_signature boolean, p_include_stamp boolean, p_client_signature_line boolean,
-  p_actor uuid, p_replaces_id uuid DEFAULT NULL
+  p_actor uuid, p_replaces_id uuid DEFAULT NULL, p_service_context jsonb DEFAULT '{}'::jsonb
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE
   v_contact public.crm_contacts%ROWTYPE;
@@ -84,13 +84,13 @@ BEGIN
     ) grouped;
 
   INSERT INTO public.payment_certificates(
-    certificate_prefix,verification_code,contact_id,status,issuer_snapshot,customer_snapshot,
+    certificate_prefix,verification_code,contact_id,status,issuer_snapshot,customer_snapshot,service_snapshot,
     total_received,payment_methods_snapshot,include_issuer_signature,include_issuer_stamp,
     include_client_signature_line,created_by,replaces_id
   ) VALUES (
     'TH',replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''),p_contact_id,'issued',v_issuer.issuer_snapshot,
     jsonb_build_object('full_name',v_contact.full_name,'email',v_contact.email,'phone',v_contact.phone),
-    v_total,coalesce(v_methods,'[]'::jsonb),coalesce(p_include_signature,false),
+    coalesce(p_service_context,'{}'::jsonb),v_total,coalesce(v_methods,'[]'::jsonb),coalesce(p_include_signature,false),
     coalesce(p_include_stamp,false),coalesce(p_client_signature_line,false),p_actor,p_replaces_id
   ) RETURNING * INTO v_certificate;
 
@@ -116,6 +116,7 @@ BEGIN
     'issued_at',v_certificate.issued_at,
     'total_received',v_certificate.total_received,
     'issuer_snapshot',v_certificate.issuer_snapshot,
+    'service_snapshot',v_certificate.service_snapshot,
     'customer_snapshot',v_certificate.customer_snapshot,
     'payment_methods_snapshot',v_certificate.payment_methods_snapshot,
     'include_issuer_signature',v_certificate.include_issuer_signature,
@@ -139,8 +140,8 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION public.save_payment_issuer_settings(jsonb,text,text,text,uuid) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.issue_payment_certificate(uuid,uuid[],jsonb,boolean,boolean,boolean,uuid,uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.issue_payment_certificate(uuid,uuid[],jsonb,boolean,boolean,boolean,uuid,uuid,jsonb) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.set_payment_certificate_pdf_stored(uuid,text,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.save_payment_issuer_settings(jsonb,text,text,text,uuid) TO service_role;
-GRANT EXECUTE ON FUNCTION public.issue_payment_certificate(uuid,uuid[],jsonb,boolean,boolean,boolean,uuid,uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.issue_payment_certificate(uuid,uuid[],jsonb,boolean,boolean,boolean,uuid,uuid,jsonb) TO service_role;
 GRANT EXECUTE ON FUNCTION public.set_payment_certificate_pdf_stored(uuid,text,uuid) TO service_role;
