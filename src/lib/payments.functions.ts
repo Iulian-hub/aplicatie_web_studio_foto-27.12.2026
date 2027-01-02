@@ -154,14 +154,14 @@ export const paymentCertificateDashboard = createServerFn({ method: "GET" })
       .select("id,certificate_number,certificate_prefix,verification_code,contact_id,status,issued_at,total_received,original_pdf_path,pdf_status,cancelled_at,cancellation_reason,reissued_as_id,replaces_id,customer_snapshot")
       .order("issued_at", { ascending: false }).limit(500);
     if (data.contactId) certificatesQuery = certificatesQuery.eq("contact_id", data.contactId);
-    const [certificates, settings, contacts, payments] = await Promise.all([
+    const [certificates, settings, contacts, payments, certificatePayments] = await Promise.all([
       certificatesQuery,
       db.from("payment_issuer_settings").select("issuer_snapshot,signature_storage_path,stamp_storage_path,logo_storage_path").eq("id", true).maybeSingle(),
       db.from("crm_contacts").select("id,full_name,email,phone").order("full_name", { ascending: true }).limit(1000),
       db.from("financial_payments").select("id,contact_id,method,amount,paid_at,reference").order("paid_at", { ascending: false }).limit(1000),
     ]);
-    if (certificates.error || settings.error || contacts.error || payments.error) throw new Error("Nu am putut încărca adeverințele și setările emitentului.");
-    return { certificates: certificates.data ?? [], issuerSettings: settings.data ?? null, contacts: contacts.data ?? [], payments: payments.data ?? [] };
+    if (certificates.error || settings.error || contacts.error || payments.error || certificatePayments.error) throw new Error("Nu am putut încărca adeverințele și setările emitentului.");
+    return { certificates: certificates.data ?? [], issuerSettings: settings.data ?? null, contacts: contacts.data ?? [], payments: payments.data ?? [], activePaymentIds: (certificatePayments.data ?? []).map((row: {payment_id:string}) => row.payment_id) };
   });
 
 export const paymentSaveIssuerSettings = createServerFn({ method: "POST" })
