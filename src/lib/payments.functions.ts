@@ -222,7 +222,7 @@ export const paymentUploadCertificatePdf = createServerFn({ method: "POST" })
     }
     const path = `${data.certificateId}/original.pdf`;
     const { error: uploadError } = await db.storage.from("payment-certificates").upload(path, bytes, {
-      contentType: "application/pdf", upsert: false, cacheControl: "private, no-store",
+      contentType: "application/pdf", upsert: false, cacheControl: "0",
     });
     if (uploadError) throw new Error("PDF-ul nu a putut fi arhivat: " + uploadError.message);
     const { error: updateError } = await db.rpc("set_payment_certificate_pdf_stored", {
