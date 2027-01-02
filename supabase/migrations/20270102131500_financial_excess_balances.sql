@@ -116,3 +116,66 @@ FOR EACH ROW EXECUTE FUNCTION public.apply_refund_to_financial_excess();
 
 REVOKE ALL ON FUNCTION public.record_financial_payment(uuid,uuid,uuid,text,numeric,timestamptz,text,text,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.record_financial_payment(uuid,uuid,uuid,text,numeric,timestamptz,text,text,uuid) TO service_role;
+
+ALTER TABLE public.financial_excess_audit DROP CONSTRAINT IF EXISTS financial_excess_audit_action_check;
+ALTER TABLE public.financial_excess_audit ADD CONSTRAINT financial_excess_audit_action_check
+  CHECK (action IN ('created','refund_applied','refund_reversed','resolved','recalculated'));
+
+CREATE OR REPLACE FUNCTION public.recalculate_financial_excess_for_request(
+  p_request_id uuid,p_actor uuid
+) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_order public.crm_requests%ROWTYPE;
+  v_payment record;
+  v_existing public.financial_excess_balances%ROWTYPE;
+  v_total_net numeric(12,2):=0;
+  v_remaining numeric(12,2):=0;
+  v_target numeric(12,2):=0;
+  v_refunded_excess numeric(12,2):=0;
+BEGIN
+  SELECT * INTO v_order FROM public.crm_requests WHERE id=p_request_id;
+  IF NOT FOUND OR v_order.final_amount IS NULL THEN RETURN; END IF;
+  SELECT coalesce(sum(p.amount-coalesce(r.refunded,0)),0) INTO v_total_net
+    FROM public.financial_payments p
+    LEFT JOIN (SELECT payment_id,sum(amount) AS refunded FROM public.financial_refunds WHERE status='completed' GROUP BY payment_id) r
+      ON r.payment_id=p.id
+    WHERE p.request_id=p_request_id;
+  v_remaining:=greatest(0,v_total_net-v_order.final_amount);
+
+  FOR v_payment IN
+    SELECT p.id,greatest(0,p.amount-coalesce(r.refunded,0)) AS net_amount
+    FROM public.financial_payments p
+    LEFT JOIN (SELECT payment_id,sum(amount) AS refunded FROM public.financial_refunds WHERE status='completed' GROUP BY payment_id) r
+      ON r.payment_id=p.id
+    WHERE p.request_id=p_request_id
+    ORDER BY p.paid_at DESC,p.id DESC
+  LOOP
+    v_target:=least(v_remaining,v_payment.net_amount);
+    v_remaining:=greatest(0,v_remaining-v_target);
+    SELECT * INTO v_existing FROM public.financial_excess_balances WHERE payment_id=v_payment.id FOR UPDATE;
+    IF v_target>0 THEN
+      IF FOUND THEN
+        v_refunded_excess:=greatest(0,v_existing.amount-v_existing.remaining_amount);
+        UPDATE public.financial_excess_balances
+          SET amount=v_target+v_refunded_excess,remaining_amount=v_target,status='unresolved',resolved_at=NULL
+          WHERE id=v_existing.id;
+        INSERT INTO public.financial_excess_audit(excess_id,action,amount,actor_id,reason)
+          VALUES(v_existing.id,'recalculated',v_target,p_actor,'Recalculare după modificarea valorii comenzii sau a încasării.');
+      ELSE
+        INSERT INTO public.financial_excess_balances(payment_id,contact_id,request_id,amount,remaining_amount,created_by)
+          VALUES(v_payment.id,v_order.contact_id,p_request_id,v_target,v_target,p_actor)
+          RETURNING * INTO v_existing;
+        INSERT INTO public.financial_excess_audit(excess_id,action,amount,actor_id,reason)
+          VALUES(v_existing.id,'created',v_target,p_actor,'Excedent recalculat după modificarea valorii comenzii sau a încasării.');
+      END IF;
+    ELSIF FOUND AND v_existing.remaining_amount>0 THEN
+      UPDATE public.financial_excess_balances SET remaining_amount=0,status='resolved',resolved_at=now() WHERE id=v_existing.id;
+      INSERT INTO public.financial_excess_audit(excess_id,action,amount,actor_id,reason)
+        VALUES(v_existing.id,'resolved',v_existing.remaining_amount,p_actor,'Excedentul nu mai există după recalcularea soldului.');
+    END IF;
+  END LOOP;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.recalculate_financial_excess_for_request(uuid,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.recalculate_financial_excess_for_request(uuid,uuid) TO service_role;
