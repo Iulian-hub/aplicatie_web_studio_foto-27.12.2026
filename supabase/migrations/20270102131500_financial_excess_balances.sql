@@ -67,12 +67,8 @@ BEGIN
   VALUES(p_contact_id,p_request_id,p_source_id,p_method,p_amount,coalesce(p_paid_at,now()),p_reference,coalesce(p_notes,''),p_actor)
   RETURNING id INTO v_payment_id;
 
-  IF v_new_excess>0 THEN
-    INSERT INTO public.financial_excess_balances(payment_id,contact_id,request_id,amount,remaining_amount,created_by)
-    VALUES(v_payment_id,p_contact_id,p_request_id,v_new_excess,v_new_excess,p_actor)
-    RETURNING id INTO v_excess_id;
-    INSERT INTO public.financial_excess_audit(excess_id,action,amount,actor_id,reason)
-    VALUES(v_excess_id,'created',v_new_excess,p_actor,'Diferență peste valoarea comenzii la înregistrarea încasării.');
+  IF p_request_id IS NOT NULL AND v_request.final_amount IS NOT NULL THEN
+    PERFORM public.recalculate_financial_excess_for_request(p_request_id,p_actor);
   END IF;
   RETURN jsonb_build_object('id',v_payment_id,'excess_amount',v_new_excess);
 END;
