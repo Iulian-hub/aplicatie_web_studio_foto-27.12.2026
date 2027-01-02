@@ -29,19 +29,22 @@ $$;
 CREATE OR REPLACE FUNCTION public.update_financial_payment(
   p_payment_id uuid, p_amount numeric, p_method text, p_paid_at timestamptz,
   p_reference text, p_notes text, p_reason text, p_actor uuid
-) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $
+DECLARE v_request_id uuid;
 BEGIN
   IF p_amount IS NULL OR p_amount <= 0 THEN RAISE EXCEPTION 'Suma încasării trebuie să fie pozitivă.'; END IF;
   IF p_method NOT IN ('cash','bank_transfer','card','revolut','other') THEN RAISE EXCEPTION 'Metodă de încasare invalidă.'; END IF;
   IF length(trim(coalesce(p_reason,'')))=0 THEN RAISE EXCEPTION 'Motivul corectării este obligatoriu.'; END IF;
+  SELECT request_id INTO v_request_id FROM public.financial_payments WHERE id=p_payment_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Încasarea nu a fost găsită.'; END IF;
   PERFORM set_config('app.payment_actor',p_actor::text,true);
   PERFORM set_config('app.payment_change_reason',trim(p_reason),true);
   UPDATE public.financial_payments
     SET amount=p_amount,method=p_method,paid_at=p_paid_at,reference=p_reference,notes=coalesce(p_notes,'')
     WHERE id=p_payment_id;
-  IF NOT FOUND THEN RAISE EXCEPTION 'Încasarea nu a fost găsită.'; END IF;
+  IF v_request_id IS NOT NULL THEN PERFORM public.recalculate_financial_excess_for_request(v_request_id,p_actor); END IF;
 END;
-$$;
+$;
 
 CREATE OR REPLACE FUNCTION public.payment_audit_mutations()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
@@ -90,8 +93,9 @@ BEGIN
         outcome_reason=nullif(trim(coalesce(p_outcome_reason,'')),''),
         completed_at=CASE WHEN p_status='completed' THEN coalesce(completed_at,now()) ELSE NULL END
     WHERE id=p_request_id;
+  PERFORM public.recalculate_financial_excess_for_request(p_request_id,p_actor);
 END;
-$$;
+$;
 
 REVOKE ALL ON FUNCTION public.update_crm_request_financial(uuid,text,numeric,text,text,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.update_crm_request_financial(uuid,text,numeric,text,text,uuid) TO service_role;
