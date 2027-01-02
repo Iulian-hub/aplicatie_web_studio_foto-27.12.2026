@@ -30,7 +30,7 @@ export const paymentDashboard = createServerFn({ method: "GET" })
       const ids = (contactPayments ?? []).map((p: any) => p.id);
       refundsQuery = ids.length ? refundsQuery.in("payment_id", ids) : refundsQuery.eq("payment_id", "00000000-0000-0000-0000-000000000000");
     }
-    const [payments, refunds, sources, orders, adjustments] = await Promise.all([
+    const [payments, refunds, sources, orders, adjustments, contacts] = await Promise.all([
       paymentsQuery, refundsQuery,
       db.from("payment_sources").select("*").order("created_at", { ascending: true }),
       data.contactId
@@ -38,7 +38,7 @@ export const paymentDashboard = createServerFn({ method: "GET" })
         : db.from("crm_requests").select("id,contact_id,service_type,description,status,estimated_amount,final_amount,requested_at,service_date,event_type,service_location,service_notes").order("requested_at", { ascending: false }).limit(1000),
       db.from("financial_adjustments").select("*").order("created_at", { ascending: false }).limit(1000),
     ]);
-    if (payments.error || refunds.error || sources.error || orders.error || adjustments.error) throw new Error("Nu am putut încărca registrul financiar.");
+    if (payments.error || refunds.error || sources.error || orders.error || adjustments.error || contacts.error) throw new Error("Nu am putut încărca registrul financiar.");
     const refundedByPayment = new Map<string, number>();
     for (const refund of refunds.data ?? []) if (refund.status === "completed") refundedByPayment.set(refund.payment_id, (refundedByPayment.get(refund.payment_id) ?? 0) + Number(refund.amount));
     const received = (payments.data ?? []).reduce((s: number, p: any) => s + Number(p.amount), 0);
