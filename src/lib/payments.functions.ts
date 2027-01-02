@@ -258,3 +258,15 @@ export const publicVerifyPaymentCertificate = createServerFn({ method: "GET" })
     if (!row) return { found: false as const };
     return { found: true as const, certificateNumber: row.certificate_number as string, issuedAt: row.issued_at as string, status: row.status as "issued"|"cancelled" };
   });
+
+export const paymentCancelCertificate = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ certificateId: uuid, reason: z.string().trim().min(1).max(1000) }).parse(input))
+  .handler(async ({ data, context }) => {
+    const ctx = context as unknown as AuthContext, db = await getPaymentAdminDb(ctx);
+    const { error } = await db.rpc("cancel_payment_certificate", {
+      p_certificate_id: data.certificateId, p_reason: data.reason, p_actor: ctx.userId, p_reissued_as: null,
+    });
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
