@@ -95,6 +95,10 @@ CREATE OR REPLACE FUNCTION public.close_payment_cash_day(
 DECLARE v_summary jsonb;v_theoretical numeric(12,2);v_id uuid;v_difference numeric(12,2);
 BEGIN
   IF p_counted_amount IS NULL OR p_counted_amount<0 THEN RAISE EXCEPTION 'Numerarul efectiv nu poate fi negativ.'; END IF;
+  IF p_business_date>(now() AT TIME ZONE 'Europe/Bucharest')::date THEN RAISE EXCEPTION 'Nu poți închide o zi viitoare.'; END IF;
+  IF EXISTS(SELECT 1 FROM public.payment_cash_closings WHERE business_date>p_business_date) THEN
+    RAISE EXCEPTION 'Închide zilele în ordine cronologică. Există deja o zi ulterioară închisă.';
+  END IF;
   v_summary:=public.get_payment_cash_summary(p_business_date);
   IF coalesce((v_summary->>'is_closed')::boolean,false) THEN RAISE EXCEPTION 'Registrul pentru această zi este deja închis.'; END IF;
   v_theoretical:=(v_summary->>'theoretical_amount')::numeric;
