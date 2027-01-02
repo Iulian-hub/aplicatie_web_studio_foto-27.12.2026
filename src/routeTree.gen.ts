@@ -34,6 +34,7 @@ import { Route as AuthenticatedAdminClientsIndexRouteImport } from './routes/_au
 import { Route as AuthenticatedAdminClientsClientIdRouteImport } from './routes/_authenticated/admin.clients.$clientId'
 import { Route as AuthenticatedAdminCrmIndexRouteImport } from './routes/_authenticated/admin.crm.index'
 import { Route as AuthenticatedAdminCrmContactIdRouteImport } from './routes/_authenticated/admin.crm.$contactId'
+import { Route as AuthenticatedAdminPaymentsRouteImport } from './routes/_authenticated/admin.payments'
 import { Route as AuthenticatedAdminEventsEventIdRouteImport } from './routes/_authenticated/admin.events.$eventId'
 import { Route as AuthenticatedAdminPackagesIndexRouteImport } from './routes/_authenticated/admin.packages.index'
 import { Route as AuthenticatedAdminQuotesIndexRouteImport } from './routes/_authenticated/admin.quotes.index'
@@ -175,6 +176,11 @@ const AuthenticatedAdminCrmContactIdRoute = AuthenticatedAdminCrmContactIdRouteI
   path: '/admin/crm/$contactId',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedAdminPaymentsRoute = AuthenticatedAdminPaymentsRouteImport.update({
+  id: '/admin/payments',
+  path: '/admin/payments',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedAdminEventsEventIdRoute =
   AuthenticatedAdminEventsEventIdRouteImport.update({
     id: '/admin/events/$eventId',
@@ -228,6 +234,7 @@ export interface FileRoutesByFullPath {
   '/admin/clients/$clientId': typeof AuthenticatedAdminClientsClientIdRoute
   '/admin/crm/$contactId': typeof AuthenticatedAdminCrmContactIdRoute
   '/admin/crm/': typeof AuthenticatedAdminCrmIndexRoute
+  '/admin/payments': typeof AuthenticatedAdminPaymentsRoute
   '/admin/events/$eventId': typeof AuthenticatedAdminEventsEventIdRoute
   '/g/$token/$eventSlug/$albumSlug': typeof GTokenEventSlugAlbumSlugRoute
   '/admin/capacity/': typeof AuthenticatedAdminCapacityIndexRoute
@@ -263,6 +270,7 @@ export interface FileRoutesByTo {
   '/admin/clients': typeof AuthenticatedAdminClientsIndexRoute
   '/admin/crm/$contactId': typeof AuthenticatedAdminCrmContactIdRoute
   '/admin/crm': typeof AuthenticatedAdminCrmIndexRoute
+  '/admin/payments': typeof AuthenticatedAdminPaymentsRoute
   '/admin/packages': typeof AuthenticatedAdminPackagesIndexRoute
   '/admin/quotes': typeof AuthenticatedAdminQuotesIndexRoute
   '/g/$token/$eventSlug': typeof GTokenEventSlugIndexRoute
@@ -292,6 +300,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/clients/$clientId': typeof AuthenticatedAdminClientsClientIdRoute
   '/_authenticated/admin/crm/$contactId': typeof AuthenticatedAdminCrmContactIdRoute
   '/_authenticated/admin/crm/': typeof AuthenticatedAdminCrmIndexRoute
+  '/_authenticated/admin/payments': typeof AuthenticatedAdminPaymentsRoute
   '/_authenticated/admin/events/$eventId': typeof AuthenticatedAdminEventsEventIdRoute
   '/g/$token/$eventSlug/$albumSlug': typeof GTokenEventSlugAlbumSlugRoute
   '/_authenticated/admin/capacity/': typeof AuthenticatedAdminCapacityIndexRoute
@@ -325,6 +334,7 @@ export interface FileRouteTypes {
     | '/admin/clients/$clientId'
     | '/admin/crm/$contactId'
     | '/admin/crm/'
+    | '/admin/payments'
     | '/admin/events/$eventId'
     | '/g/$token/$eventSlug/$albumSlug'
     | '/admin/capacity/'
@@ -360,6 +370,7 @@ export interface FileRouteTypes {
     | '/admin/clients'
     | '/admin/crm/$contactId'
     | '/admin/crm'
+    | '/admin/payments'
     | '/admin/packages'
     | '/admin/quotes'
     | '/g/$token/$eventSlug'
@@ -388,6 +399,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/clients/$clientId'
     | '/_authenticated/admin/crm/$contactId'
     | '/_authenticated/admin/crm/'
+    | '/_authenticated/admin/payments'
     | '/_authenticated/admin/events/$eventId'
     | '/g/$token/$eventSlug/$albumSlug'
     | '/_authenticated/admin/capacity/'
@@ -583,6 +595,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminCrmIndexRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/admin/payments': {
+      id: '/_authenticated/admin/payments'
+      path: '/admin/payments'
+      fullPath: '/admin/payments'
+      preLoaderRoute: typeof AuthenticatedAdminPaymentsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/admin/crm/$contactId': {
       id: '/_authenticated/admin/crm/$contactId'
       path: '/admin/crm/$contactId'
@@ -644,6 +663,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedAdminClientsIndexRoute: typeof AuthenticatedAdminClientsIndexRoute
   AuthenticatedAdminCrmIndexRoute: typeof AuthenticatedAdminCrmIndexRoute
   AuthenticatedAdminCrmContactIdRoute: typeof AuthenticatedAdminCrmContactIdRoute
+  AuthenticatedAdminPaymentsRoute: typeof AuthenticatedAdminPaymentsRoute
   AuthenticatedAdminPackagesIndexRoute: typeof AuthenticatedAdminPackagesIndexRoute
   AuthenticatedAdminQuotesIndexRoute: typeof AuthenticatedAdminQuotesIndexRoute
 }
@@ -665,6 +685,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAdminClientsIndexRoute: AuthenticatedAdminClientsIndexRoute,
   AuthenticatedAdminCrmIndexRoute: AuthenticatedAdminCrmIndexRoute,
   AuthenticatedAdminCrmContactIdRoute: AuthenticatedAdminCrmContactIdRoute,
+  AuthenticatedAdminPaymentsRoute: AuthenticatedAdminPaymentsRoute,
   AuthenticatedAdminPackagesIndexRoute: AuthenticatedAdminPackagesIndexRoute,
   AuthenticatedAdminQuotesIndexRoute: AuthenticatedAdminQuotesIndexRoute,
 }
