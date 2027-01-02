@@ -161,21 +161,45 @@ export const paymentCancelRefund = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+export const paymentCashSummary = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ businessDate: z.string().date() }).parse(input))
+  .handler(async ({ data, context }) => {
+    const db=await getPaymentAdminDb(context as unknown as AuthContext);
+    const {data:summary,error}=await db.rpc("get_payment_cash_summary",{p_business_date:data.businessDate});
+    if(error||!summary)throw new Error(error?.message??"Registrul de numerar nu este disponibil.");
+    return summary as {business_date:string;is_closed:boolean;opening_balance?:number;cash_received?:number;cash_refunded?:number;cash_adjustments?:number;theoretical_amount:number;counted_amount?:number;difference_amount?:number;difference_reason?:string;closed_at?:string};
+  });
+
 export const paymentCloseCashDay = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => z.object({
-    businessDate: z.string().date(), theoreticalAmount: z.number().finite(),
-    countedAmount: z.number().finite().min(0), differenceReason: z.string().max(1000).optional(),
+    businessDate: z.string().date(), countedAmount: z.number().finite().min(0),
+    differenceReason: z.string().max(1000).optional(),
   }).parse(input))
   .handler(async ({ data, context }) => {
-    const ctx = context as unknown as AuthContext, db = await getPaymentAdminDb(ctx);
-    if (data.theoreticalAmount !== data.countedAmount && !data.differenceReason?.trim()) throw new Error("Justificarea diferenței de numerar este obligatorie.");
-    const { data: row, error } = await db.from("payment_cash_closings").insert({
-      business_date: data.businessDate, theoretical_amount: data.theoreticalAmount, counted_amount: data.countedAmount,
-      difference_reason: data.differenceReason?.trim() || null, closed_by: ctx.userId,
-    }).select("id").single();
-    if (error || !row) throw new Error("Închiderea zilei nu a putut fi salvată. Verifică dacă ziua nu este deja închisă.");
-    return { id: row.id };
+    const ctx=context as unknown as AuthContext,db=await getPaymentAdminDb(ctx);
+    const {data:result,error}=await db.rpc("close_payment_cash_day",{
+      p_business_date:data.businessDate,p_counted_amount:data.countedAmount,
+      p_difference_reason:data.differenceReason??"",p_actor:ctx.userId,
+    });
+    if(error||!result?.id)throw new Error(error?.message??"Închiderea zilei nu a putut fi salvată.");
+    return result as {id:string;theoretical_amount:number;counted_amount:number;difference_amount:number};
+  });
+
+export const paymentCreateCashClosingAdjustment = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({
+    businessDate:z.string().date(),direction:z.enum(["cash_in","cash_out"]),amount:money,
+    reason:z.string().trim().min(1).max(1000),
+  }).parse(input))
+  .handler(async ({data,context})=>{
+    const ctx=context as unknown as AuthContext,db=await getPaymentAdminDb(ctx);
+    const {data:id,error}=await db.rpc("create_payment_cash_closing_adjustment",{
+      p_business_date:data.businessDate,p_direction:data.direction,p_amount:data.amount,p_reason:data.reason,p_actor:ctx.userId,
+    });
+    if(error||!id)throw new Error(error?.message??"Corecția distinctă nu a putut fi înregistrată.");
+    return {id};
   });
 
 export const paymentCertificateDashboard = createServerFn({ method: "GET" })
