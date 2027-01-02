@@ -7,7 +7,7 @@ import { AdminShell, PageTitle } from "@/components/AdminShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { paymentCancelRefund, paymentCreatePayment, paymentCreateRefund, paymentCreateSource, paymentDashboard } from "@/lib/payments.functions";
+import { paymentCancelRefund, paymentCorrectPayment, paymentCreatePayment, paymentCreateRefund, paymentCreateSource, paymentDashboard } from "@/lib/payments.functions";
 import { PaymentCertificatesPanel } from "@/components/admin/PaymentCertificatesPanel";
 import { CashRegisterPanel } from "@/components/admin/CashRegisterPanel";
 
@@ -21,17 +21,18 @@ const money = (n:number) => Number(n || 0).toLocaleString("ro-RO",{minimumFracti
 
 function PaymentLedger() {
   const qc=useQueryClient();
-  const load=useServerFn(paymentDashboard), addPayment=useServerFn(paymentCreatePayment), addSource=useServerFn(paymentCreateSource), addRefund=useServerFn(paymentCreateRefund), cancelRefund=useServerFn(paymentCancelRefund);
+  const load=useServerFn(paymentDashboard), addPayment=useServerFn(paymentCreatePayment), addSource=useServerFn(paymentCreateSource), addRefund=useServerFn(paymentCreateRefund), cancelRefund=useServerFn(paymentCancelRefund), correctPaymentFn=useServerFn(paymentCorrectPayment);
   const {data,isLoading,error}=useQuery({queryKey:["admin","payments"],queryFn:()=>load({data:{}})});
   const [payment,setPayment]=useState({contactId:"",requestId:"",sourceId:"",method:"cash",amount:"",paidAt:new Date().toISOString().slice(0,16),reference:"",notes:""});
   const [source,setSource]=useState({label:"",method:"bank_transfer",sourceType:"bank_account"});
   const [refund,setRefund]=useState({paymentId:"",amount:"",method:"cash",reason:""});
-  const [refundCancel,setRefundCancel]=useState({id:"",reason:""});
+  const [refundCancel,setRefundCancel]=useState({id:"",reason:""});\n  const [correction,setCorrection]=useState({id:"",amount:"",method:"cash",paidAt:"",reference:"",notes:"",reason:""});
   const refresh=()=>qc.invalidateQueries({queryKey:["admin","payments"]});
   const createPayment=useMutation({mutationFn:()=>addPayment({data:{contactId:payment.contactId,requestId:payment.requestId||null,sourceId:payment.sourceId||null,method:payment.method as "cash"|"bank_transfer"|"card"|"revolut"|"other",amount:Number(payment.amount),paidAt:new Date(payment.paidAt).toISOString(),reference:payment.reference,notes:payment.notes}}),onSuccess:async(result:any)=>{setPayment({...payment,amount:"",reference:"",notes:""});await refresh();toast.success(result.excessAmount>0?"Încasare înregistrată. Excedent înregistrat separat: "+money(result.excessAmount):"Încasare înregistrată.");},onError:(e:Error)=>toast.error(e.message)});
   const createSource=useMutation({mutationFn:()=>addSource({data:{label:source.label,method:source.method as "cash"|"bank_transfer"|"card"|"revolut"|"other",sourceType:source.sourceType as "cashbox"|"bank_account"|"pos"|"wallet"|"other"}}),onSuccess:async()=>{setSource({...source,label:""});await refresh();toast.success("Sursa de încasare a fost adăugată.");},onError:(e:Error)=>toast.error(e.message)});
   const createRefund=useMutation({mutationFn:()=>addRefund({data:{paymentId:refund.paymentId,amount:Number(refund.amount),method:refund.method as "cash"|"bank_transfer"|"card"|"revolut"|"other",reason:refund.reason}}),onSuccess:async()=>{setRefund({paymentId:"",amount:"",method:"cash",reason:""});await refresh();toast.success("Restituire înregistrată.");},onError:(e:Error)=>toast.error(e.message)});
   const cancel=useMutation({mutationFn:()=>cancelRefund({data:{refundId:refundCancel.id,reason:refundCancel.reason}}),onSuccess:async()=>{setRefundCancel({id:"",reason:""});await refresh();toast.success("Restituirea a fost anulată în istoric.");},onError:(e:Error)=>toast.error(e.message)});
+  const correct=useMutation({mutationFn:()=>correctPaymentFn({data:{paymentId:correction.id,amount:Number(correction.amount),method:correction.method as "cash"|"bank_transfer"|"card"|"revolut"|"other",paidAt:new Date(correction.paidAt).toISOString(),reference:correction.reference,notes:correction.notes,reason:correction.reason}}),onSuccess:async()=>{setCorrection({id:"",amount:"",method:"cash",paidAt:"",reference:"",notes:"",reason:""});await refresh();toast.success("Încasarea a fost corectată, cu păstrarea istoricului.");},onError:(e:Error)=>toast.error(e.message)});
   const orders=(data?.orders??[]);
   const selectedContactOrders=orders.filter((o:any)=>o.contact_id===payment.contactId);
   if(isLoading)return <AdminShell><p className="text-sm text-muted-foreground">Se încarcă registrul financiar…</p></AdminShell>;
@@ -69,8 +70,19 @@ function PaymentLedger() {
     </div>
     <section className="mt-7 rounded-2xl border border-border bg-card p-5">
       <h2 className="mb-4 font-serif text-2xl">Registrul încasărilor</h2>
-      <div className="overflow-x-auto"><table className="w-full min-w-[720px] text-left text-sm"><thead><tr className="border-b border-border text-xs text-muted-foreground"><th className="py-3">Data</th><th>Client</th><th>Metodă</th><th>Sumă</th><th>Reconciliere</th><th>Restituibil</th></tr></thead><tbody>{data.payments.map((p:any)=><tr key={p.id} className="border-b border-border/60"><td className="py-3">{new Date(p.paid_at).toLocaleString("ro-RO")}</td><td>{data.contacts.find((c:any)=>c.id===p.contact_id)?.full_name??"—"}</td><td>{methodLabels[p.method]}</td><td>{money(Number(p.amount))}</td><td>{p.reconciliation_status==="matched"?"Verificată":p.reconciliation_status==="unmatched"?"Neconcordanță":"Neverificată"}</td><td>{money(p.refundableAmount)}</td></tr>)}</tbody></table></div>
+      <div className="overflow-x-auto"><table className="w-full min-w-[720px] text-left text-sm"><thead><tr className="border-b border-border text-xs text-muted-foreground"><th className="py-3">Data</th><th>Client</th><th>Metodă</th><th>Sumă</th><th>Reconciliere</th><th>Restituibil</th><th>Acțiuni</th></tr></thead><tbody>{data.payments.map((p:any)=><tr key={p.id} className="border-b border-border/60"><td className="py-3">{new Date(p.paid_at).toLocaleString("ro-RO")}</td><td>{data.contacts.find((c:any)=>c.id===p.contact_id)?.full_name??"—"}</td><td>{methodLabels[p.method]}</td><td>{money(Number(p.amount))}</td><td>{p.reconciliation_status==="matched"?"Verificată":p.reconciliation_status==="unmatched"?"Neconcordanță":"Neverificată"}</td><td>{money(p.refundableAmount)}</td><td><Button size="sm" variant="outline" onClick={()=>{const d=new Date(p.paid_at);setCorrection({id:p.id,amount:String(p.amount),method:p.method,paidAt:`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}T${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`,reference:p.reference??"",notes:p.notes??"",reason:""});}}>Corectează</Button></td></tr>)}</tbody></table></div>
       {data.payments.length===0?<p className="py-5 text-sm text-muted-foreground">Nu există încasări înregistrate.</p>:null}
+      {correction.id?<form className="mt-5 grid gap-3 rounded-xl border border-border p-4 sm:grid-cols-2" onSubmit={e=>{e.preventDefault();correct.mutate();}}>
+        <h3 className="font-medium sm:col-span-2">Corectare încasare · motiv obligatoriu</h3>
+        <div className="space-y-1"><Label>Sumă (RON)</Label><Input required type="number" min="0.01" step="0.01" value={correction.amount} onChange={e=>setCorrection({...correction,amount:e.target.value})}/></div>
+        <div className="space-y-1"><Label>Metodă</Label><select value={correction.method} onChange={e=>setCorrection({...correction,method:e.target.value})} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm">{Object.entries(methodLabels).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></div>
+        <div className="space-y-1"><Label>Data și ora</Label><Input type="datetime-local" value={correction.paidAt} onChange={e=>setCorrection({...correction,paidAt:e.target.value})}/></div>
+        <div className="space-y-1"><Label>Referință</Label><Input value={correction.reference} onChange={e=>setCorrection({...correction,reference:e.target.value})}/></div>
+        <div className="space-y-1 sm:col-span-2"><Label>Note</Label><Input value={correction.notes} onChange={e=>setCorrection({...correction,notes:e.target.value})}/></div>
+        <div className="space-y-1 sm:col-span-2"><Label>Motivul corectării</Label><Input required value={correction.reason} onChange={e=>setCorrection({...correction,reason:e.target.value})}/></div>
+        <div className="flex gap-2 sm:col-span-2"><Button disabled={correct.isPending||!correction.amount||!correction.reason.trim()}>{correct.isPending?"Se corectează…":"Salvează corectarea"}</Button><Button type="button" variant="outline" onClick={()=>setCorrection({id:"",amount:"",method:"cash",paidAt:"",reference:"",notes:"",reason:""})}>Renunță</Button></div>
+      </form>:null}
+      {data.paymentAudits.length?<div className="mt-5 border-t border-border pt-4"><h3 className="mb-3 text-sm font-semibold">Istoric corectări încasări</h3><div className="space-y-2">{data.paymentAudits.map((a:any)=><div key={a.id} className="rounded-lg bg-muted/40 p-3 text-xs"><p className="font-medium">{a.action==="updated"?"Încasare corectată":"Încasare înregistrată"} · {new Date(a.occurred_at).toLocaleString("ro-RO")}</p>{a.action==="updated"?<p className="mt-1">Sumă: {money(Number(a.old_values?.amount))} → {money(Number(a.new_values?.amount))}</p>:null}<p className="mt-1">Administrator: {a.actor_id??"—"} · {a.reason||"Fără motiv suplimentar"}</p></div>)}</div></div>:null}
     </section>
     <section className="mt-7 rounded-2xl border border-border bg-card p-5">
       <h2 className="mb-2 font-serif text-2xl">Sume excedentare în așteptarea clarificării</h2>
