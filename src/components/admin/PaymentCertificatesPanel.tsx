@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  paymentCertificateDashboard, paymentDownloadCertificatePdf, paymentIssueCertificate,
+  paymentCancelCertificate, paymentCertificateDashboard, paymentDownloadCertificatePdf, paymentIssueCertificate,
   paymentSaveIssuerSettings, paymentUploadCertificatePdf,
 } from "@/lib/payments.functions";
 
@@ -75,7 +75,7 @@ export function PaymentCertificatesPanel() {
   const {data,isLoading,error}=useQuery({queryKey:["admin","payment-certificates"],queryFn:()=>load({data:{}})});
   const [issuer,setIssuer]=useState({name:"",address:"",representative:"",phone:"",email:"",taxIdentifier:""});
   const [contactId,setContactId]=useState("");const [paymentIds,setPaymentIds]=useState<string[]>([]);
-  const [items,setItems]=useState([{description:"",amount:""}]);const [clientSignatureLine,setClientSignatureLine]=useState(false);const [previewOpen,setPreviewOpen]=useState(false);
+  const [items,setItems]=useState([{description:"",amount:""}]);const [clientSignatureLine,setClientSignatureLine]=useState(false);const [previewOpen,setPreviewOpen]=useState(false);const [replacesId,setReplacesId]=useState("");const [cancelCertificateId,setCancelCertificateId]=useState("");const [cancelReason,setCancelReason]=useState("");
   const [issued,setIssued]=useState<CertificateRecord|null>(null);
   const [qrValue,setQrValue]=useState("https://tehnobootstudio.com");
   const [downloadUrl,setDownloadUrl]=useState("");
@@ -90,7 +90,7 @@ export function PaymentCertificatesPanel() {
     const draft:CertificateRecord={id:"preview",number:"TH-0000",verification_code:"0".repeat(64),issued_at:new Date().toISOString(),total_received:selectedPayments.reduce((s:number,p:any)=>s+Number(p.amount),0),issuer_snapshot:data.issuerSettings?.issuer_snapshot??{},customer_snapshot:data.contacts.find((c:any)=>c.id===contactId)??{},payment_methods_snapshot:Object.entries(grouped).map(([method,amount])=>({method,amount:Number(amount)})),include_client_signature_line:clientSignatureLine};
     buildCertificatePdf(draft,items.map(x=>({description:x.description,amount:Number(x.amount)})),window.location.origin+"/verify-certificate/"+draft.verification_code,qrRef.current);
     setIssued(null);
-    const result=await issue({data:{contactId,paymentIds,items:items.map(x=>({description:x.description,amount:Number(x.amount)})),includeSignature:false,includeStamp:false,clientSignatureLine}});
+    const result=await issue({data:{contactId,paymentIds,items:items.map(x=>({description:x.description,amount:Number(x.amount)})),includeSignature:false,includeStamp:false,clientSignatureLine,replacesId:replacesId||undefined}});
     const certificate=result as CertificateRecord;
     const verificationUrl=window.location.origin+"/verify-certificate/"+certificate.verification_code;
     flushSync(()=>setQrValue(verificationUrl));
@@ -98,7 +98,9 @@ export function PaymentCertificatesPanel() {
     const pdfBase64=buildCertificatePdf(certificate,items.map(x=>({description:x.description,amount:Number(x.amount)})),verificationUrl,qr);
     await upload({data:{certificateId:certificate.id,pdfBase64}});
     return certificate;
-  },onSuccess:async(certificate)=>{setIssued(certificate);setPreviewOpen(false);setPaymentIds([]);setItems([{description:"",amount:""}]);await refresh();toast.success("Adeverința "+certificate.number+" a fost emisă și arhivată.");},onError:async(e:Error)=>{await refresh();toast.error(e.message+" Dacă numărul a fost deja alocat, verifică lista adeverințelor înainte de a reîncerca.");}});
+  },onSuccess:async(certificate)=>{setIssued(certificate);setPreviewOpen(false);setPaymentIds([]);setItems([{description:"",amount:""}]);setReplacesId("");await refresh();toast.success("Adeverința "+certificate.number+" a fost emisă și arhivată.");},onError:async(e:Error)=>{await refresh();toast.error(e.message+" Dacă numărul a fost deja alocat, verifică lista adeverințelor înainte de a reîncerca.");}});
+  const cancelCertificate=useServerFn(paymentCancelCertificate);
+  const cancelCertMutation=useMutation({mutationFn:()=>cancelCertificate({data:{certificateId:cancelCertificateId,reason:cancelReason}}),onSuccess:async()=>{setCancelCertificateId("");setCancelReason("");await refresh();toast.success("Adeverința a fost anulată; încasările au fost eliberate.");},onError:(e:Error)=>toast.error(e.message)});
   const downloadPdf=useMutation({mutationFn:async(id:string)=>download({data:{certificateId:id}}),onSuccess:r=>setDownloadUrl(r.url),onError:(e:Error)=>toast.error(e.message)});
   const retryPdf=useMutation({mutationFn:async(certificate:any)=>{
     const record:CertificateRecord={id:certificate.id,number:certificate.certificate_prefix+"-"+String(certificate.certificate_number).padStart(4,"0"),verification_code:certificate.verification_code,issued_at:certificate.issued_at,total_received:Number(certificate.total_received),issuer_snapshot:certificate.issuer_snapshot,customer_snapshot:certificate.customer_snapshot,payment_methods_snapshot:certificate.payment_methods_snapshot??[],include_client_signature_line:certificate.include_client_signature_line};
@@ -159,7 +161,8 @@ export function PaymentCertificatesPanel() {
     </section>
     <section className="rounded-2xl border border-border bg-card p-5">
       <h2 className="mb-4 font-serif text-2xl">Arhiva adeverințelor</h2>
-      <div className="space-y-3">{data.certificates.map((c:any)=><div key={c.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3"><div><p className="font-medium">{c.certificate_prefix}-{String(c.certificate_number).padStart(4,"0")} · {c.customer_snapshot?.full_name||"Client"}</p><p className="mt-1 text-xs text-muted-foreground">{new Date(c.issued_at).toLocaleString("ro-RO")} · {money(Number(c.total_received))}</p><p className="mt-1 text-xs">{c.status==="issued"?"Validă":"Anulată"} · PDF: {c.pdf_status==="stored"?"Arhivat":"În așteptare"}</p></div>{c.pdf_status==="stored"?<Button size="sm" variant="outline" onClick={()=>downloadPdf.mutate(c.id)} disabled={downloadPdf.isPending}>Descarcă PDF original</Button>:c.status==="issued"?<Button size="sm" variant="outline" onClick={()=>retryPdf.mutate(c)} disabled={retryPdf.isPending}>Generează / reia PDF</Button>:<span className="text-xs text-amber-700">PDF ne-arhivat</span>}</div>)}</div>
+      <div className="space-y-3">{data.certificates.map((c:any)=><div key={c.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3"><div><p className="font-medium">{c.certificate_prefix}-{String(c.certificate_number).padStart(4,"0")} · {c.customer_snapshot?.full_name||"Client"}</p><p className="mt-1 text-xs text-muted-foreground">{new Date(c.issued_at).toLocaleString("ro-RO")} · {money(Number(c.total_received))}</p><p className="mt-1 text-xs">{c.status==="issued"?"Validă":"Anulată"} · PDF: {c.pdf_status==="stored"?"Arhivat":"În așteptare"}</p></div><div className="flex flex-wrap gap-2">{c.pdf_status==="stored"?<Button size="sm" variant="outline" onClick={()=>downloadPdf.mutate(c.id)} disabled={downloadPdf.isPending}>Descarcă PDF original</Button>:c.status==="issued"?<Button size="sm" variant="outline" onClick={()=>retryPdf.mutate(c)} disabled={retryPdf.isPending}>Generează / reia PDF</Button>:<span className="text-xs text-amber-700">PDF ne-arhivat</span>}{c.status==="issued"?<Button size="sm" variant="outline" onClick={()=>{setCancelCertificateId(c.id);setCancelReason("");}}>Anulează</Button>:null}{c.status==="cancelled"&&!c.reissued_as_id?<Button size="sm" variant="outline" onClick={()=>{setContactId(c.contact_id);setPaymentIds(data.certificatePaymentLinks.filter((x:any)=>x.certificate_id===c.id).map((x:any)=>x.payment_id));setItems(data.certificateItems.filter((x:any)=>x.certificate_id===c.id).map((x:any)=>({description:x.description,amount:String(x.amount)})));setReplacesId(c.id);setPreviewOpen(false);window.scrollTo({top:0,behavior:"smooth"});}}>Pregătește reemiterea</Button>:null}</div></div>)}</div>
+      {cancelCertificateId?<form className="mt-5 space-y-3 rounded-xl border border-destructive/30 p-4" onSubmit={e=>{e.preventDefault();cancelCertMutation.mutate();}}><h3 className="font-medium">Anulare adeverință</h3><div className="space-y-1"><Label>Motivul anulării este obligatoriu</Label><Input required value={cancelReason} onChange={e=>setCancelReason(e.target.value)} placeholder="Descrie motivul anulării"/></div><div className="flex gap-2"><Button disabled={cancelCertMutation.isPending||!cancelReason.trim()}>{cancelCertMutation.isPending?"Se anulează…":"Confirmă anularea"}</Button><Button type="button" variant="outline" onClick={()=>setCancelCertificateId("")}>Renunță</Button></div></form>:null}
       {data.certificates.length===0?<p className="text-sm text-muted-foreground">Nu există încă adeverințe emise.</p>:null}
     </section>
   </div>;
