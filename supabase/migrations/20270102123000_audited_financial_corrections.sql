@@ -37,6 +37,9 @@ BEGIN
   IF length(trim(coalesce(p_reason,'')))=0 THEN RAISE EXCEPTION 'Motivul corectării este obligatoriu.'; END IF;
   SELECT request_id INTO v_request_id FROM public.financial_payments WHERE id=p_payment_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'Încasarea nu a fost găsită.'; END IF;
+  IF EXISTS(SELECT 1 FROM public.payment_certificate_payments WHERE payment_id=p_payment_id AND is_active) THEN
+    RAISE EXCEPTION 'Încasarea este legată de o adeverință activă. Anulează adeverința înainte de corectare.';
+  END IF;
   PERFORM set_config('app.payment_actor',p_actor::text,true);
   PERFORM set_config('app.payment_change_reason',trim(p_reason),true);
   UPDATE public.financial_payments
