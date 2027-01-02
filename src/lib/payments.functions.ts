@@ -17,6 +17,18 @@ async function getPaymentAdminDb(context: AuthContext) {
 const uuid = z.string().uuid();
 const money = z.number().finite().positive().max(999999999);
 
+async function loadPrivateImageDataUrl(db: any, path: string | null | undefined): Promise<string | null> {
+  if (!path) return null;
+  const { data, error } = await db.storage.from("payment-certificate-assets").download(path);
+  if (error || !data) return null;
+  const extension = path.split(".").pop()?.toLowerCase();
+  const mime = extension === "png" ? "image/png" : extension === "webp" ? "image/webp" : extension === "jpg" || extension === "jpeg" ? "image/jpeg" : null;
+  if (!mime) return null;
+  const bytes = Buffer.from(await data.arrayBuffer());
+  if (bytes.length > 1024 * 1024) return null;
+  return `data:${mime};base64,${bytes.toString("base64")}`;
+}
+
 export const paymentDashboard = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => z.object({ contactId: uuid.optional() }).parse(input ?? {}))
@@ -163,7 +175,12 @@ export const paymentCertificateDashboard = createServerFn({ method: "GET" })
       db.from("payment_certificate_items").select("certificate_id,description,amount,sort_order").order("sort_order", { ascending: true }),
     ]);
     if (certificates.error || settings.error || contacts.error || payments.error || certificatePayments.error || certificateItems.error) throw new Error("Nu am putut încărca adeverințele și setările emitentului.");
-    return { certificates: certificates.data ?? [], issuerSettings: settings.data ?? null, contacts: contacts.data ?? [], payments: payments.data ?? [], activePaymentIds: (certificatePayments.data ?? []).filter((row: {is_active:boolean}) => row.is_active).map((row: {payment_id:string}) => row.payment_id), certificatePaymentLinks: certificatePayments.data ?? [], certificateItems: certificateItems.data ?? [] };
+    const [logoDataUrl,signatureDataUrl,stampDataUrl] = await Promise.all([
+      loadPrivateImageDataUrl(db,settings.data?.logo_storage_path),
+      loadPrivateImageDataUrl(db,settings.data?.signature_storage_path),
+      loadPrivateImageDataUrl(db,settings.data?.stamp_storage_path),
+    ]);
+    return { certificates: certificates.data ?? [], issuerSettings: settings.data ?? null, contacts: contacts.data ?? [], payments: payments.data ?? [], activePaymentIds: (certificatePayments.data ?? []).filter((row: {is_active:boolean}) => row.is_active).map((row: {payment_id:string}) => row.payment_id), certificatePaymentLinks: certificatePayments.data ?? [], certificateItems: certificateItems.data ?? [], assetDataUrls:{logo:logoDataUrl,signature:signatureDataUrl,stamp:stampDataUrl} };
   });
 
 export const paymentSaveIssuerSettings = createServerFn({ method: "POST" })
@@ -270,4 +287,53 @@ export const paymentCancelCertificate = createServerFn({ method: "POST" })
     });
     if (error) throw new Error(error.message);
     return { ok: true };
+  });
+
+export const paymentUploadIssuerAsset = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({
+    assetType: z.enum(["logo","signature","stamp"]),
+    contentType: z.enum(["image/png","image/jpeg","image/webp"]),
+    base64: z.string().min(100).max(1400000).regex(/^[A-Za-z0-9+/]+={0,2}$/),
+  }).parse(input))
+  .handler(async ({ data, context }) => {
+    const ctx = context as unknown as AuthContext, db = await getPaymentAdminDb(ctx);
+    const bytes = Buffer.from(data.base64,"base64");
+    if (!bytes.length || bytes.length > 1024*1024) throw new Error("Imaginea trebuie să aibă maximum 1 MB.");
+    const valid = data.contentType==="image/png"
+      ? bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))
+      : data.contentType==="image/jpeg"
+        ? bytes[0]===0xff && bytes[1]===0xd8 && bytes[2]===0xff
+        : bytes.subarray(0,4).toString("ascii")==="RIFF" && bytes.subarray(8,12).toString("ascii")==="WEBP";
+    if(!valid) throw new Error("Conținutul fișierului nu corespunde formatului imaginii.");
+    const { data: settings, error: settingsError } = await db.from("payment_issuer_settings")
+      .select("id").eq("id",true).maybeSingle();
+    if(settingsError || !settings) throw new Error("Salvează mai întâi datele emitentului.");
+    const extension=data.contentType==="image/png"?"png":data.contentType==="image/jpeg"?"jpg":"webp";
+    const path=`issuer/${data.assetType}-${crypto.randomUUID()}.${extension}`;
+    const { error: uploadError } = await db.storage.from("payment-certificate-assets").upload(path,bytes,{
+      contentType:data.contentType,upsert:false,cacheControl:"0",
+    });
+    if(uploadError) throw new Error("Imaginea nu a putut fi încărcată: "+uploadError.message);
+    const column=data.assetType==="logo"?"logo_storage_path":data.assetType==="signature"?"signature_storage_path":"stamp_storage_path";
+    const { error: updateError } = await db.from("payment_issuer_settings").update({[column]:path,updated_by:ctx.userId,updated_at:new Date().toISOString()}).eq("id",true);
+    if(updateError){await db.storage.from("payment-certificate-assets").remove([path]);throw new Error("Imaginea a fost încărcată, dar setarea nu a putut fi actualizată.");}
+    return {ok:true,assetType:data.assetType};
+  });
+
+export const paymentGetCertificateAssets = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ certificateId: uuid }).parse(input))
+  .handler(async ({ data, context }) => {
+    const db = await getPaymentAdminDb(context as unknown as AuthContext);
+    const { data: certificate, error } = await db.from("payment_certificates")
+      .select("status,pdf_status,issuer_snapshot").eq("id",data.certificateId).maybeSingle();
+    if(error || !certificate || certificate.status!=="issued" || certificate.pdf_status!=="pending") throw new Error("Adeverința nu mai necesită regenerarea PDF-ului.");
+    const snapshot=certificate.issuer_snapshot??{};
+    const [logo,signature,stamp]=await Promise.all([
+      loadPrivateImageDataUrl(db,snapshot.logo_storage_path),
+      loadPrivateImageDataUrl(db,snapshot.signature_storage_path),
+      loadPrivateImageDataUrl(db,snapshot.stamp_storage_path),
+    ]);
+    return {logo,signature,stamp};
   });
