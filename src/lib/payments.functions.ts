@@ -190,6 +190,7 @@ export const paymentIssueCertificate = createServerFn({ method: "POST" })
     items: z.array(z.object({ description: z.string().trim().min(1).max(240), amount: z.number().finite().min(0).max(999999999) })).min(1).max(30),
     includeSignature: z.boolean(), includeStamp: z.boolean(), clientSignatureLine: z.boolean(),
     replacesId: uuid.optional(),
+    serviceContext: z.object({ serviceDate: z.string().date().nullable().optional(), eventType: z.string().max(160).optional(), location: z.string().max(240).optional(), notes: z.string().max(1000).optional() }).optional(),
   }).parse(input))
   .handler(async ({ data, context }) => {
     const ctx = context as unknown as AuthContext, db = await getPaymentAdminDb(ctx);
@@ -197,10 +198,10 @@ export const paymentIssueCertificate = createServerFn({ method: "POST" })
       p_contact_id: data.contactId, p_payment_ids: data.paymentIds, p_items: data.items,
       p_include_signature: data.includeSignature, p_include_stamp: data.includeStamp,
       p_client_signature_line: data.clientSignatureLine, p_actor: ctx.userId,
-      p_replaces_id: data.replacesId ?? null,
+      p_replaces_id: data.replacesId ?? null, p_service_context: data.serviceContext ?? {},
     });
     if (error || !result) throw new Error(error?.message ?? "Adeverința nu a putut fi emisă.");
-    return result as { id: string; number: string; verification_code: string; issued_at: string; total_received: number; issuer_snapshot: Record<string,string>; customer_snapshot: Record<string,string>; payment_methods_snapshot: {method:string;amount:number}[]; include_issuer_signature: boolean; include_issuer_stamp: boolean; include_client_signature_line: boolean };
+    return result as { id: string; number: string; verification_code: string; issued_at: string; total_received: number; issuer_snapshot: Record<string,string>; customer_snapshot: Record<string,string>; service_snapshot: Record<string,string>; payment_methods_snapshot: {method:string;amount:number}[]; include_issuer_signature: boolean; include_issuer_stamp: boolean; include_client_signature_line: boolean };
   });
 
 export const paymentUploadCertificatePdf = createServerFn({ method: "POST" })
