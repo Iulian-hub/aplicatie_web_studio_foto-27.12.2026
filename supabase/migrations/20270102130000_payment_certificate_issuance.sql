@@ -84,7 +84,7 @@ BEGIN
     total_received,payment_methods_snapshot,include_issuer_signature,include_issuer_stamp,
     include_client_signature_line,created_by,replaces_id
   ) VALUES (
-    'TH',encode(gen_random_bytes(24),'hex'),p_contact_id,'issued',v_issuer.issuer_snapshot,
+    'TH',replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''),p_contact_id,'issued',v_issuer.issuer_snapshot,
     jsonb_build_object('full_name',v_contact.full_name,'email',v_contact.email,'phone',v_contact.phone),
     v_total,coalesce(v_methods,'[]'::jsonb),coalesce(p_include_signature,false),
     coalesce(p_include_stamp,false),coalesce(p_client_signature_line,false),p_actor,p_replaces_id
