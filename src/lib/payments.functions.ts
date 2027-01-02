@@ -55,6 +55,11 @@ export const paymentDashboard = createServerFn({ method: "GET" })
       excessQuery,
     ]);
     if (payments.error || refunds.error || sources.error || orders.error || adjustments.error || contacts.error || excessBalances.error) throw new Error("Nu am putut încărca registrul financiar.");
+    const paymentIds=(payments.data??[]).map((payment:any)=>payment.id);
+    const paymentAudits=paymentIds.length
+      ? await db.from("financial_payment_audit").select("id,payment_id,action,actor_id,reason,old_values,new_values,occurred_at").in("payment_id",paymentIds).order("occurred_at",{ascending:false})
+      : {data:[],error:null};
+    if(paymentAudits.error)throw new Error("Nu am putut încărca istoricul corectărilor de încasări.");
     const refundedByPayment = new Map<string, number>();
     for (const refund of refunds.data ?? []) if (refund.status === "completed") refundedByPayment.set(refund.payment_id, (refundedByPayment.get(refund.payment_id) ?? 0) + Number(refund.amount));
     const netPaidByRequest = new Map<string,number>();
@@ -81,7 +86,7 @@ export const paymentDashboard = createServerFn({ method: "GET" })
     return {
       contacts: contacts.data ?? [],
       payments: (payments.data ?? []).map((p: any) => ({ ...p, refundedAmount: refundedByPayment.get(p.id) ?? 0, refundableAmount: Math.max(0, Number(p.amount) - (refundedByPayment.get(p.id) ?? 0)) })),
-      refunds: refunds.data ?? [], sources: sources.data ?? [], orders: ordersWithFinancialStatus, adjustments: adjustments.data ?? [], excessBalances: excessBalances.data ?? [],
+      refunds: refunds.data ?? [], sources: sources.data ?? [], orders: ordersWithFinancialStatus, adjustments: adjustments.data ?? [], excessBalances: excessBalances.data ?? [], paymentAudits: paymentAudits.data ?? [],
       totals: { serviceValue, received, refunded, netReceived: received - refunded, outstanding, excess, pendingExcess: (excessBalances.data??[]).reduce((sum:number,row:any)=>sum+Number(row.remaining_amount),0), unallocatedReceived },
     };
   });
