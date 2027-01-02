@@ -64,3 +64,34 @@ REVOKE ALL ON FUNCTION public.update_crm_request_financial_amount(uuid,numeric,t
 REVOKE ALL ON FUNCTION public.update_financial_payment(uuid,numeric,text,timestamptz,text,text,text,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.update_crm_request_financial_amount(uuid,numeric,text,uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION public.update_financial_payment(uuid,numeric,text,timestamptz,text,text,text,uuid) TO service_role;
+
+CREATE OR REPLACE FUNCTION public.update_crm_request_financial(
+  p_request_id uuid, p_status text, p_final_amount numeric,
+  p_outcome_reason text, p_amount_change_reason text, p_actor uuid
+) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE v_old_amount numeric(12,2);
+BEGIN
+  IF p_status NOT IN ('new','in_discussion','waiting','completed','not_converted','cancelled') THEN
+    RAISE EXCEPTION 'Statutul comenzii nu este valid.';
+  END IF;
+  IF p_final_amount IS NOT NULL AND p_final_amount < 0 THEN
+    RAISE EXCEPTION 'Valoarea comenzii nu poate fi negativă.';
+  END IF;
+  SELECT final_amount INTO v_old_amount FROM public.crm_requests WHERE id=p_request_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Comanda nu a fost găsită.'; END IF;
+  IF v_old_amount IS DISTINCT FROM p_final_amount AND length(trim(coalesce(p_amount_change_reason,'')))=0 THEN
+    RAISE EXCEPTION 'Motivul modificării valorii comenzii este obligatoriu.';
+  END IF;
+  PERFORM set_config('app.payment_actor',p_actor::text,true);
+  PERFORM set_config('app.payment_change_reason',coalesce(nullif(trim(p_amount_change_reason),''),''),true);
+  UPDATE public.crm_requests
+    SET status=p_status,
+        final_amount=p_final_amount,
+        outcome_reason=nullif(trim(coalesce(p_outcome_reason,'')),''),
+        completed_at=CASE WHEN p_status='completed' THEN coalesce(completed_at,now()) ELSE NULL END
+    WHERE id=p_request_id;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.update_crm_request_financial(uuid,text,numeric,text,text,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.update_crm_request_financial(uuid,text,numeric,text,text,uuid) TO service_role;
