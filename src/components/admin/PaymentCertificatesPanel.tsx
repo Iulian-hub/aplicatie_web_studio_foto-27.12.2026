@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   paymentCancelCertificate, paymentCertificateDashboard, paymentDownloadCertificatePdf, paymentIssueCertificate,
-  paymentSaveIssuerSettings, paymentUploadCertificatePdf,
+  paymentGetCertificateAssets, paymentSaveIssuerSettings, paymentUploadCertificatePdf, paymentUploadIssuerAsset,
 } from "@/lib/payments.functions";
 
 const methodLabels: Record<string,string> = { cash:"Numerar", bank_transfer:"Transfer bancar", card:"Card bancar", revolut:"Revolut", other:"Altă modalitate" };
@@ -19,7 +19,7 @@ const money = (n:number) => Number(n || 0).toLocaleString("ro-RO",{minimumFracti
 type CertificateRecord = {
   id:string; number:string; verification_code:string; issued_at:string; total_received:number;
   issuer_snapshot:Record<string,string>; customer_snapshot:Record<string,string>;
-  service_snapshot:Record<string,string>; payment_methods_snapshot:{method:string;amount:number}[]; include_client_signature_line:boolean;
+  service_snapshot:Record<string,string>; payment_methods_snapshot:{method:string;amount:number}[]; include_client_signature_line:boolean; include_issuer_signature:boolean; include_issuer_stamp:boolean;
 };
 
 function wrapCanvasText(ctx:CanvasRenderingContext2D,text:string,x:number,y:number,maxWidth:number,lineHeight:number) {
@@ -29,12 +29,18 @@ function wrapCanvasText(ctx:CanvasRenderingContext2D,text:string,x:number,y:numb
   return y+lineHeight;
 }
 
-function buildCertificatePdf(certificate:CertificateRecord,items:{description:string;amount:number}[],verificationUrl:string,qrCanvas:HTMLCanvasElement|null) {
+function loadPdfImage(dataUrl:string|null|undefined):Promise<HTMLImageElement|null>{
+  if(!dataUrl)return Promise.resolve(null);
+  return new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve(image);image.onerror=()=>reject(new Error("Imaginea de branding nu a putut fi încărcată pentru PDF."));image.src=dataUrl;});
+}
+
+async function buildCertificatePdf(certificate:CertificateRecord,items:{description:string;amount:number}[],verificationUrl:string,qrCanvas:HTMLCanvasElement|null,assets:{logo?:string|null;signature?:string|null;stamp?:string|null},includeSignature:boolean,includeStamp:boolean) {
+  const [logoImage,signatureImage,stampImage]=await Promise.all([loadPdfImage(assets.logo),loadPdfImage(assets.signature),loadPdfImage(assets.stamp)]);
   const canvas=document.createElement("canvas");canvas.width=1240;canvas.height=1754;
   const ctx=canvas.getContext("2d");if(!ctx)throw new Error("Nu am putut pregăti documentul PDF.");
   ctx.fillStyle="#ffffff";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.fillStyle="#171717";ctx.textBaseline="top";
   const left=105,right=1135,width=right-left;let y=100;
-  ctx.font="bold 34px Arial";ctx.fillText("TEHNOBOOTSTUDIO",left,y);y+=70;
+  if(logoImage)ctx.drawImage(logoImage,left,y-20,110,75);ctx.font="bold 34px Arial";ctx.fillText("TEHNOBOOTSTUDIO",left+(logoImage?130:0),y);y+=70;
   ctx.font="bold 48px Arial";ctx.textAlign="center";ctx.fillText("ADEVERINȚĂ DE PLATĂ",620,y);ctx.textAlign="left";y+=82;
   ctx.font="28px Arial";ctx.fillText("Număr: "+certificate.number,left,y);ctx.textAlign="right";ctx.fillText("Data: "+new Date(certificate.issued_at).toLocaleDateString("ro-RO"),right,y);ctx.textAlign="left";y+=70;
   ctx.strokeStyle="#777";ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(right,y);ctx.stroke();y+=42;
@@ -66,7 +72,10 @@ function buildCertificatePdf(certificate:CertificateRecord,items:{description:st
   if(y>canvas.height-360)throw new Error("Documentul are prea multe servicii pentru o singură pagină. Redu numărul de poziții înainte de emitere.");
   const qrSize=205;if(qrCanvas){ctx.drawImage(qrCanvas,right-qrSize,Math.min(y,canvas.height-qrSize-120),qrSize,qrSize);}else{ctx.strokeStyle="#888";ctx.strokeRect(right-qrSize,Math.min(y,canvas.height-qrSize-120),qrSize,qrSize);ctx.font="22px Arial";ctx.textAlign="center";ctx.fillText("QR la emitere",right-qrSize/2,Math.min(y,canvas.height-qrSize-120)+qrSize/2);ctx.textAlign="left";}
   ctx.font="19px Arial";wrapCanvasText(ctx,"Verificare online: "+verificationUrl,left,y,width-qrSize-30,28);
-  if(certificate.include_client_signature_line){ctx.font="22px Arial";ctx.fillText("Semnătura clientului: __________________________",left,canvas.height-145);}
+  const footerTop=canvas.height-275;
+  if(includeSignature&&signatureImage){ctx.drawImage(signatureImage,left,footerTop,230,100);ctx.font="20px Arial";ctx.fillText("Semnătura emitentului",left,footerTop+105);}
+  if(includeStamp&&stampImage)ctx.drawImage(stampImage,right-155,footerTop-10,145,145);
+  if(certificate.include_client_signature_line){ctx.font="22px Arial";ctx.fillText("Semnătura clientului: __________________________",left,canvas.height-125);}
   ctx.font="18px Arial";ctx.fillStyle="#555";ctx.textAlign="center";ctx.fillText("Document verificabil prin codul QR. Păstrați exemplarul original.",620,canvas.height-75);
   const pdf=new jsPDF({orientation:"portrait",unit:"mm",format:"a4",compress:true});
   pdf.addImage(canvas.toDataURL("image/png"),"PNG",0,0,210,297,undefined,"FAST");
@@ -75,9 +84,9 @@ function buildCertificatePdf(certificate:CertificateRecord,items:{description:st
 
 export function PaymentCertificatesPanel() {
   const qc=useQueryClient();
-  const load=useServerFn(paymentCertificateDashboard),save=useServerFn(paymentSaveIssuerSettings),issue=useServerFn(paymentIssueCertificate),upload=useServerFn(paymentUploadCertificatePdf),download=useServerFn(paymentDownloadCertificatePdf);
+  const load=useServerFn(paymentCertificateDashboard),save=useServerFn(paymentSaveIssuerSettings),issue=useServerFn(paymentIssueCertificate),upload=useServerFn(paymentUploadCertificatePdf),download=useServerFn(paymentDownloadCertificatePdf),uploadAsset=useServerFn(paymentUploadIssuerAsset),getCertificateAssets=useServerFn(paymentGetCertificateAssets);
   const {data,isLoading,error}=useQuery({queryKey:["admin","payment-certificates"],queryFn:()=>load({data:{}})});
-  const [issuer,setIssuer]=useState({name:"",address:"",representative:"",phone:"",email:"",taxIdentifier:""});
+  const [issuer,setIssuer]=useState({name:"",address:"",representative:"",phone:"",email:"",taxIdentifier:""});const [includeIssuerSignature,setIncludeIssuerSignature]=useState(false);const [includeIssuerStamp,setIncludeIssuerStamp]=useState(false);
   const [contactId,setContactId]=useState("");const [paymentIds,setPaymentIds]=useState<string[]>([]);const [serviceContext,setServiceContext]=useState({serviceDate:"",eventType:"",location:"",notes:""});
   const [items,setItems]=useState([{description:"",amount:""}]);const [clientSignatureLine,setClientSignatureLine]=useState(false);const [previewOpen,setPreviewOpen]=useState(false);const [replacesId,setReplacesId]=useState("");const [cancelCertificateId,setCancelCertificateId]=useState("");const [cancelReason,setCancelReason]=useState("");
   const [issued,setIssued]=useState<CertificateRecord|null>(null);const [previewPdfUrl,setPreviewPdfUrl]=useState("");
@@ -88,19 +97,25 @@ export function PaymentCertificatesPanel() {
   useEffect(()=>()=>{if(previewPdfUrl)URL.revokeObjectURL(previewPdfUrl);},[previewPdfUrl]);
   const refresh=()=>Promise.all([qc.invalidateQueries({queryKey:["admin","payment-certificates"]}),qc.invalidateQueries({queryKey:["admin","payments"]})]);
   const saveSettings=useMutation({mutationFn:()=>save({data:issuer}),onSuccess:async()=>{await refresh();toast.success("Datele emitentului au fost salvate.");},onError:(e:Error)=>toast.error(e.message)});
+  const uploadAssetMutation=useMutation({mutationFn:async(v:{assetType:"logo"|"signature"|"stamp";file:File})=>{
+    if(v.file.size>1024*1024)throw new Error("Imaginea trebuie să aibă maximum 1 MB.");
+    if(!["image/png","image/jpeg","image/webp"].includes(v.file.type))throw new Error("Sunt acceptate doar PNG, JPEG și WebP.");
+    const base64=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(",")[1]??"");reader.onerror=()=>reject(new Error("Fișierul nu a putut fi citit."));reader.readAsDataURL(v.file);});
+    return uploadAsset({data:{assetType:v.assetType,contentType:v.file.type as "image/png"|"image/jpeg"|"image/webp",base64}});
+  },onSuccess:async()=>{await refresh();toast.success("Imaginea emitentului a fost încărcată.");},onError:(e:Error)=>toast.error(e.message)});
   const issueCertificate=useMutation({mutationFn:async()=>{
     if(!data)throw new Error("Datele adeverinței nu sunt disponibile.");
     const selectedPayments=data.payments.filter((p:any)=>paymentIds.includes(p.id));
     const grouped=selectedPayments.reduce((acc:Record<string,number>,p:any)=>{acc[p.method]=(acc[p.method]??0)+Number(p.amount);return acc;},{});
-    const draft:CertificateRecord={id:"preview",number:"TH-0000",verification_code:"0".repeat(64),issued_at:new Date().toISOString(),total_received:selectedPayments.reduce((s:number,p:any)=>s+Number(p.amount),0),issuer_snapshot:data.issuerSettings?.issuer_snapshot??{},customer_snapshot:data.contacts.find((c:any)=>c.id===contactId)??{},service_snapshot:{service_date:serviceContext.serviceDate,event_type:serviceContext.eventType,location:serviceContext.location,notes:serviceContext.notes},payment_methods_snapshot:Object.entries(grouped).map(([method,amount])=>({method,amount:Number(amount)})),include_client_signature_line:clientSignatureLine};
+    const draft:CertificateRecord={id:"preview",number:"TH-0000",verification_code:"0".repeat(64),issued_at:new Date().toISOString(),total_received:selectedPayments.reduce((s:number,p:any)=>s+Number(p.amount),0),issuer_snapshot:data.issuerSettings?.issuer_snapshot??{},customer_snapshot:data.contacts.find((c:any)=>c.id===contactId)??{},service_snapshot:{service_date:serviceContext.serviceDate,event_type:serviceContext.eventType,location:serviceContext.location,notes:serviceContext.notes},payment_methods_snapshot:Object.entries(grouped).map(([method,amount])=>({method,amount:Number(amount)})),include_client_signature_line:clientSignatureLine,include_issuer_signature:includeIssuerSignature,include_issuer_stamp:includeIssuerStamp};
     buildCertificatePdf(draft,items.map(x=>({description:x.description,amount:Number(x.amount)})),window.location.origin+"/verify-certificate/"+draft.verification_code,qrRef.current);
     setIssued(null);
-    const result=await issue({data:{contactId,paymentIds,items:items.map(x=>({description:x.description,amount:Number(x.amount)})),includeSignature:false,includeStamp:false,clientSignatureLine,replacesId:replacesId||undefined,serviceContext:{serviceDate:serviceContext.serviceDate||null,eventType:serviceContext.eventType,location:serviceContext.location,notes:serviceContext.notes}}});
+    const result=await issue({data:{contactId,paymentIds,items:items.map(x=>({description:x.description,amount:Number(x.amount)})),includeSignature:includeIssuerSignature,includeStamp:includeIssuerStamp,clientSignatureLine,replacesId:replacesId||undefined,serviceContext:{serviceDate:serviceContext.serviceDate||null,eventType:serviceContext.eventType,location:serviceContext.location,notes:serviceContext.notes}}});
     const certificate=result as CertificateRecord;
     const verificationUrl=window.location.origin+"/verify-certificate/"+certificate.verification_code;
     flushSync(()=>setQrValue(verificationUrl));
     const qr=qrRef.current;
-    const pdfBase64=buildCertificatePdf(certificate,items.map(x=>({description:x.description,amount:Number(x.amount)})),verificationUrl,qr);
+    const pdfBase64=await buildCertificatePdf(certificate,items.map(x=>({description:x.description,amount:Number(x.amount)})),verificationUrl,qr,data.assetDataUrls,includeIssuerSignature,includeIssuerStamp);
     await upload({data:{certificateId:certificate.id,pdfBase64}});
     return certificate;
   },onSuccess:async(certificate)=>{setIssued(certificate);setPreviewOpen(false);setPaymentIds([]);setItems([{description:"",amount:""}]);setServiceContext({serviceDate:"",eventType:"",location:"",notes:""});setReplacesId("");await refresh();toast.success("Adeverința "+certificate.number+" a fost emisă și arhivată.");},onError:async(e:Error)=>{await refresh();toast.error(e.message+" Dacă numărul a fost deja alocat, verifică lista adeverințelor înainte de a reîncerca.");}});
@@ -108,12 +123,12 @@ export function PaymentCertificatesPanel() {
   const cancelCertMutation=useMutation({mutationFn:()=>cancelCertificate({data:{certificateId:cancelCertificateId,reason:cancelReason}}),onSuccess:async()=>{setCancelCertificateId("");setCancelReason("");await refresh();toast.success("Adeverința a fost anulată; încasările au fost eliberate.");},onError:(e:Error)=>toast.error(e.message)});
   const downloadPdf=useMutation({mutationFn:async(id:string)=>download({data:{certificateId:id}}),onSuccess:r=>setDownloadUrl(r.url),onError:(e:Error)=>toast.error(e.message)});
   const retryPdf=useMutation({mutationFn:async(certificate:any)=>{
-    const record:CertificateRecord={id:certificate.id,number:certificate.certificate_prefix+"-"+String(certificate.certificate_number).padStart(4,"0"),verification_code:certificate.verification_code,issued_at:certificate.issued_at,total_received:Number(certificate.total_received),issuer_snapshot:certificate.issuer_snapshot,customer_snapshot:certificate.customer_snapshot,payment_methods_snapshot:certificate.payment_methods_snapshot??[],include_client_signature_line:certificate.include_client_signature_line,service_snapshot:certificate.service_snapshot??{}};
+    const record:CertificateRecord={id:certificate.id,number:certificate.certificate_prefix+"-"+String(certificate.certificate_number).padStart(4,"0"),verification_code:certificate.verification_code,issued_at:certificate.issued_at,total_received:Number(certificate.total_received),issuer_snapshot:certificate.issuer_snapshot,customer_snapshot:certificate.customer_snapshot,payment_methods_snapshot:certificate.payment_methods_snapshot??[],include_client_signature_line:certificate.include_client_signature_line,include_issuer_signature:certificate.include_issuer_signature,include_issuer_stamp:certificate.include_issuer_stamp,service_snapshot:certificate.service_snapshot??{}};
     const verificationUrl=window.location.origin+"/verify-certificate/"+record.verification_code;
     flushSync(()=>setQrValue(verificationUrl));
     const certificateItems=(data?.certificateItems ?? []).filter((item:any)=>item.certificate_id===record.id).map((item:any)=>({description:item.description,amount:Number(item.amount)}));
     if(!certificateItems.length)throw new Error("Adeverința nu are poziții de servicii pentru reconstruirea PDF-ului.");
-    const pdfBase64=buildCertificatePdf(record,certificateItems,verificationUrl,qrRef.current);
+    const assets=await getCertificateAssets({data:{certificateId:record.id}});\n    const pdfBase64=await buildCertificatePdf(record,certificateItems,verificationUrl,qrRef.current,assets,record.include_issuer_signature,record.include_issuer_stamp);
     await upload({data:{certificateId:record.id,pdfBase64}});
     return record;
   },onSuccess:async(record)=>{setIssued(record);await refresh();toast.success("PDF-ul original pentru "+record.number+" a fost arhivat.");},onError:(e:Error)=>toast.error(e.message)});
@@ -127,7 +142,7 @@ export function PaymentCertificatesPanel() {
     const selectedPayments=data.payments.filter((p:any)=>paymentIds.includes(p.id));
     const grouped=selectedPayments.reduce((acc:Record<string,number>,p:any)=>{acc[p.method]=(acc[p.method]??0)+Number(p.amount);return acc;},{});
     const draft:CertificateRecord={id:"preview",number:"TH-0000",verification_code:"0".repeat(64),issued_at:new Date().toISOString(),total_received:selectedPayments.reduce((s:number,p:any)=>s+Number(p.amount),0),issuer_snapshot:data.issuerSettings?.issuer_snapshot??{},customer_snapshot:data.contacts.find((c:any)=>c.id===contactId)??{},service_snapshot:{service_date:serviceContext.serviceDate,event_type:serviceContext.eventType,location:serviceContext.location,notes:serviceContext.notes},payment_methods_snapshot:Object.entries(grouped).map(([method,amount])=>({method,amount:Number(amount)})),include_client_signature_line:clientSignatureLine};
-    const base64=buildCertificatePdf(draft,items.map(x=>({description:x.description,amount:Number(x.amount)})),window.location.origin+"/verify-certificate/COD-GENERAT-LA-EMITERE",null);
+    const base64=await buildCertificatePdf(draft,items.map(x=>({description:x.description,amount:Number(x.amount)})),window.location.origin+"/verify-certificate/COD-GENERAT-LA-EMITERE",null,data.assetDataUrls,includeIssuerSignature,includeIssuerStamp);
     if(!base64)throw new Error("Previzualizarea PDF nu a putut fi generată.");
     const bytes=Uint8Array.from(atob(base64),char=>char.charCodeAt(0));
     setPreviewPdfUrl(URL.createObjectURL(new Blob([bytes],{type:"application/pdf"})));
@@ -183,7 +198,7 @@ export function PaymentCertificatesPanel() {
     </section>
     <section className="rounded-2xl border border-border bg-card p-5">
       <h2 className="mb-4 font-serif text-2xl">Arhiva adeverințelor</h2>
-      <div className="space-y-3">{data.certificates.map((c:any)=><div key={c.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3"><div><p className="font-medium">{c.certificate_prefix}-{String(c.certificate_number).padStart(4,"0")} · {c.customer_snapshot?.full_name||"Client"}</p><p className="mt-1 text-xs text-muted-foreground">{new Date(c.issued_at).toLocaleString("ro-RO")} · {money(Number(c.total_received))}</p><p className="mt-1 text-xs">{c.status==="issued"?"Validă":"Anulată"} · PDF: {c.pdf_status==="stored"?"Arhivat":"În așteptare"}</p></div><div className="flex flex-wrap gap-2">{c.pdf_status==="stored"?<Button size="sm" variant="outline" onClick={()=>downloadPdf.mutate(c.id)} disabled={downloadPdf.isPending}>Descarcă PDF original</Button>:c.status==="issued"?<Button size="sm" variant="outline" onClick={()=>retryPdf.mutate(c)} disabled={retryPdf.isPending}>Generează / reia PDF</Button>:<span className="text-xs text-amber-700">PDF ne-arhivat</span>}{c.status==="issued"?<Button size="sm" variant="outline" onClick={()=>{setCancelCertificateId(c.id);setCancelReason("");}}>Anulează</Button>:null}{c.status==="cancelled"&&!c.reissued_as_id?<Button size="sm" variant="outline" onClick={()=>{setContactId(c.contact_id);setPaymentIds(data.certificatePaymentLinks.filter((x:any)=>x.certificate_id===c.id).map((x:any)=>x.payment_id));setItems(data.certificateItems.filter((x:any)=>x.certificate_id===c.id).map((x:any)=>({description:x.description,amount:String(x.amount)})));setServiceContext({serviceDate:c.service_snapshot?.service_date??"",eventType:c.service_snapshot?.event_type??"",location:c.service_snapshot?.location??"",notes:c.service_snapshot?.notes??""});setReplacesId(c.id);setPreviewOpen(false);window.scrollTo({top:0,behavior:"smooth"});}}>Pregătește reemiterea</Button>:null}</div></div>)}</div>
+      <div className="space-y-3">{data.certificates.map((c:any)=><div key={c.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3"><div><p className="font-medium">{c.certificate_prefix}-{String(c.certificate_number).padStart(4,"0")} · {c.customer_snapshot?.full_name||"Client"}</p><p className="mt-1 text-xs text-muted-foreground">{new Date(c.issued_at).toLocaleString("ro-RO")} · {money(Number(c.total_received))}</p><p className="mt-1 text-xs">{c.status==="issued"?"Validă":"Anulată"} · PDF: {c.pdf_status==="stored"?"Arhivat":"În așteptare"}</p></div><div className="flex flex-wrap gap-2">{c.pdf_status==="stored"?<Button size="sm" variant="outline" onClick={()=>downloadPdf.mutate(c.id)} disabled={downloadPdf.isPending}>Descarcă PDF original</Button>:c.status==="issued"?<Button size="sm" variant="outline" onClick={()=>retryPdf.mutate(c)} disabled={retryPdf.isPending}>Generează / reia PDF</Button>:<span className="text-xs text-amber-700">PDF ne-arhivat</span>}{c.status==="issued"?<Button size="sm" variant="outline" onClick={()=>{setCancelCertificateId(c.id);setCancelReason("");}}>Anulează</Button>:null}{c.status==="cancelled"&&!c.reissued_as_id?<Button size="sm" variant="outline" onClick={()=>{setContactId(c.contact_id);setPaymentIds(data.certificatePaymentLinks.filter((x:any)=>x.certificate_id===c.id).map((x:any)=>x.payment_id));setItems(data.certificateItems.filter((x:any)=>x.certificate_id===c.id).map((x:any)=>({description:x.description,amount:String(x.amount)})));setServiceContext({serviceDate:c.service_snapshot?.service_date??"",eventType:c.service_snapshot?.event_type??"",location:c.service_snapshot?.location??"",notes:c.service_snapshot?.notes??""});setIncludeIssuerSignature(Boolean(c.include_issuer_signature));setIncludeIssuerStamp(Boolean(c.include_issuer_stamp));setReplacesId(c.id);setPreviewOpen(false);window.scrollTo({top:0,behavior:"smooth"});}}>Pregătește reemiterea</Button>:null}</div></div>)}</div>
       {cancelCertificateId?<form className="mt-5 space-y-3 rounded-xl border border-destructive/30 p-4" onSubmit={e=>{e.preventDefault();cancelCertMutation.mutate();}}><h3 className="font-medium">Anulare adeverință</h3><div className="space-y-1"><Label>Motivul anulării este obligatoriu</Label><Input required value={cancelReason} onChange={e=>setCancelReason(e.target.value)} placeholder="Descrie motivul anulării"/></div><div className="flex gap-2"><Button disabled={cancelCertMutation.isPending||!cancelReason.trim()}>{cancelCertMutation.isPending?"Se anulează…":"Confirmă anularea"}</Button><Button type="button" variant="outline" onClick={()=>setCancelCertificateId("")}>Renunță</Button></div></form>:null}
       {data.certificates.length===0?<p className="text-sm text-muted-foreground">Nu există încă adeverințe emise.</p>:null}
     </section>
