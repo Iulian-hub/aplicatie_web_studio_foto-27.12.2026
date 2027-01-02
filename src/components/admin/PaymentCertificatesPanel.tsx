@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { QRCodeCanvas } from "qrcode.react";
 import { jsPDF } from "jspdf";
 import { toast } from "sonner";
@@ -87,12 +87,12 @@ export function PaymentCertificatesPanel() {
     await upload({data:{certificateId:certificate.id,pdfBase64}});
     return certificate;
   },onSuccess:async(certificate)=>{setIssued(certificate);setPaymentIds([]);setItems([{description:"",amount:""}]);await refresh();toast.success("Adeverința "+certificate.number+" a fost emisă și arhivată.");},onError:async(e:Error)=>{await refresh();toast.error(e.message+" Dacă numărul a fost deja alocat, verifică lista adeverințelor înainte de a reîncerca.");}});
-  const downloadPdf=useMutation({mutationFn:async(id:string)=>download({data:{certificateId:id}}),onSuccess:r=>window.open(r.url,"_blank","noopener,noreferrer"),onError:(e:Error)=>toast.error(e.message)});
+  const downloadPdf=useMutation({mutationFn:async(id:string)=>download({data:{certificateId:id}}),onSuccess:r=>setDownloadUrl(r.url),onError:(e:Error)=>toast.error(e.message)});
   if(isLoading)return <p className="text-sm text-muted-foreground">Se încarcă adeverințele…</p>;
   if(error||!data)return <p className="text-sm text-destructive">{error instanceof Error?error.message:"Nu am putut încărca adeverințele."}</p>;
   const issuerSaved=data.issuerSettings?.issuer_snapshot??{};
   const selectedContact=data.contacts.find((c:any)=>c.id===contactId);
-  const alreadyUsed=new Set((data.certificates??[]).filter((c:any)=>c.status==="issued").flatMap((c:any)=>c.payment_ids??[]));
+  const alreadyUsed=new Set(data.activePaymentIds??[]);
   const availablePayments=data.payments.filter((p:any)=>p.contact_id===contactId&&!alreadyUsed.has(p.id));
   const selectedTotal=data.payments.filter((p:any)=>paymentIds.includes(p.id)).reduce((sum:number,p:any)=>sum+Number(p.amount),0);
   return <div className="mt-8 space-y-6">
@@ -100,12 +100,12 @@ export function PaymentCertificatesPanel() {
       <h2 className="font-serif text-2xl">Datele emitentului</h2>
       <p className="mt-1 text-sm text-muted-foreground">Aceste informații sunt copiate în fiecare adeverință la momentul emiterii.</p>
       <form className="mt-4 grid gap-3 sm:grid-cols-2" onSubmit={e=>{e.preventDefault();saveSettings.mutate();}}>
-        <div className="space-y-1"><Label>Nume emitent *</Label><Input required value={issuer.name||issuerSaved.name||""} onChange={e=>setIssuer({...issuer,name:e.target.value})}/></div>
-        <div className="space-y-1"><Label>Reprezentant</Label><Input value={issuer.representative||issuerSaved.representative||""} onChange={e=>setIssuer({...issuer,representative:e.target.value})}/></div>
-        <div className="space-y-1 sm:col-span-2"><Label>Adresă *</Label><Input required value={issuer.address||issuerSaved.address||""} onChange={e=>setIssuer({...issuer,address:e.target.value})}/></div>
-        <div className="space-y-1"><Label>Telefon</Label><Input value={issuer.phone||issuerSaved.phone||""} onChange={e=>setIssuer({...issuer,phone:e.target.value})}/></div>
-        <div className="space-y-1"><Label>E-mail</Label><Input type="email" value={issuer.email||issuerSaved.email||""} onChange={e=>setIssuer({...issuer,email:e.target.value})}/></div>
-        <div className="space-y-1"><Label>Identificator fiscal (opțional)</Label><Input value={issuer.taxIdentifier||issuerSaved.tax_identifier||""} onChange={e=>setIssuer({...issuer,taxIdentifier:e.target.value})}/></div>
+        <div className="space-y-1"><Label>Nume emitent *</Label><Input required value={issuer.name} onChange={e=>setIssuer({...issuer,name:e.target.value})}/></div>
+        <div className="space-y-1"><Label>Reprezentant</Label><Input value={issuer.representative} onChange={e=>setIssuer({...issuer,representative:e.target.value})}/></div>
+        <div className="space-y-1 sm:col-span-2"><Label>Adresă *</Label><Input required value={issuer.address} onChange={e=>setIssuer({...issuer,address:e.target.value})}/></div>
+        <div className="space-y-1"><Label>Telefon</Label><Input value={issuer.phone} onChange={e=>setIssuer({...issuer,phone:e.target.value})}/></div>
+        <div className="space-y-1"><Label>E-mail</Label><Input type="email" value={issuer.email} onChange={e=>setIssuer({...issuer,email:e.target.value})}/></div>
+        <div className="space-y-1"><Label>Identificator fiscal (opțional)</Label><Input value={issuer.taxIdentifier} onChange={e=>setIssuer({...issuer,taxIdentifier:e.target.value})}/></div>
         <div className="flex items-end"><Button variant="outline" disabled={saveSettings.isPending}>{saveSettings.isPending?"Se salvează…":"Salvează datele emitentului"}</Button></div>
       </form>
     </section>
