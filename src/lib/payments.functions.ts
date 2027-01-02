@@ -144,3 +144,104 @@ export const paymentCloseCashDay = createServerFn({ method: "POST" })
     if (error || !row) throw new Error("Închiderea zilei nu a putut fi salvată. Verifică dacă ziua nu este deja închisă.");
     return { id: row.id };
   });
+
+export const paymentCertificateDashboard = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ contactId: uuid.optional() }).parse(input ?? {}))
+  .handler(async ({ data, context }) => {
+    const db = await getPaymentAdminDb(context as unknown as AuthContext);
+    let certificatesQuery = db.from("payment_certificates")
+      .select("id,certificate_number,certificate_prefix,verification_code,contact_id,status,issued_at,total_received,original_pdf_path,pdf_status,cancelled_at,cancellation_reason,reissued_as_id,replaces_id,customer_snapshot")
+      .order("issued_at", { ascending: false }).limit(500);
+    if (data.contactId) certificatesQuery = certificatesQuery.eq("contact_id", data.contactId);
+    const [certificates, settings, contacts, payments] = await Promise.all([
+      certificatesQuery,
+      db.from("payment_issuer_settings").select("issuer_snapshot,signature_storage_path,stamp_storage_path,logo_storage_path").eq("id", true).maybeSingle(),
+      db.from("crm_contacts").select("id,full_name,email,phone").order("full_name", { ascending: true }).limit(1000),
+      db.from("financial_payments").select("id,contact_id,method,amount,paid_at,reference").order("paid_at", { ascending: false }).limit(1000),
+    ]);
+    if (certificates.error || settings.error || contacts.error || payments.error) throw new Error("Nu am putut încărca adeverințele și setările emitentului.");
+    return { certificates: certificates.data ?? [], issuerSettings: settings.data ?? null, contacts: contacts.data ?? [], payments: payments.data ?? [] };
+  });
+
+export const paymentSaveIssuerSettings = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({
+    name: z.string().trim().min(1).max(200), address: z.string().trim().min(1).max(500),
+    phone: z.string().max(80).optional(), email: z.string().email().or(z.literal("")).optional(),
+    taxIdentifier: z.string().max(80).optional(), representative: z.string().max(200).optional(),
+  }).parse(input))
+  .handler(async ({ data, context }) => {
+    const ctx = context as unknown as AuthContext, db = await getPaymentAdminDb(ctx);
+    const { error } = await db.rpc("save_payment_issuer_settings", {
+      p_snapshot: { name: data.name, address: data.address, phone: data.phone ?? "", email: data.email ?? "", tax_identifier: data.taxIdentifier ?? "", representative: data.representative ?? "" },
+      p_actor: ctx.userId,
+    });
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const paymentIssueCertificate = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({
+    contactId: uuid, paymentIds: z.array(uuid).min(1).max(100).refine(ids => new Set(ids).size === ids.length, "Nu selecta aceeași încasare de mai multe ori."),
+    items: z.array(z.object({ description: z.string().trim().min(1).max(240), amount: z.number().finite().min(0).max(999999999) })).min(1).max(30),
+    includeSignature: z.boolean(), includeStamp: z.boolean(), clientSignatureLine: z.boolean(),
+    replacesId: uuid.optional(),
+  }).parse(input))
+  .handler(async ({ data, context }) => {
+    const ctx = context as unknown as AuthContext, db = await getPaymentAdminDb(ctx);
+    const { data: result, error } = await db.rpc("issue_payment_certificate", {
+      p_contact_id: data.contactId, p_payment_ids: data.paymentIds, p_items: data.items,
+      p_include_signature: data.includeSignature, p_include_stamp: data.includeStamp,
+      p_client_signature_line: data.clientSignatureLine, p_actor: ctx.userId,
+      p_replaces_id: data.replacesId ?? null,
+    });
+    if (error || !result) throw new Error(error?.message ?? "Adeverința nu a putut fi emisă.");
+    return result as { id: string; number: string; verification_code: string; issued_at: string; total_received: number; issuer_snapshot: Record<string,string>; customer_snapshot: Record<string,string>; payment_methods_snapshot: {method:string;amount:number}[]; include_issuer_signature: boolean; include_issuer_stamp: boolean; include_client_signature_line: boolean };
+  });
+
+export const paymentUploadCertificatePdf = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({
+    certificateId: uuid,
+    pdfBase64: z.string().min(100).max(14000000).regex(/^[A-Za-z0-9+/]+={0,2}$/),
+  }).parse(input))
+  .handler(async ({ data, context }) => {
+    const ctx = context as unknown as AuthContext, db = await getPaymentAdminDb(ctx);
+    const bytes = Buffer.from(data.pdfBase64, "base64");
+    if (bytes.length < 100 || bytes.length > 10 * 1024 * 1024 || bytes.subarray(0, 5).toString("ascii") !== "%PDF-") {
+      throw new Error("Fișierul transmis nu este un PDF valid sau depășește limita de 10 MB.");
+    }
+    const { data: certificate, error: lookupError } = await db.from("payment_certificates")
+      .select("id,status,pdf_status,original_pdf_path").eq("id", data.certificateId).maybeSingle();
+    if (lookupError || !certificate || certificate.status !== "issued" || certificate.pdf_status !== "pending" || certificate.original_pdf_path) {
+      throw new Error("Adeverința nu poate primi un PDF nou. Verifică dacă nu a fost deja arhivată sau anulată.");
+    }
+    const path = `${data.certificateId}/original.pdf`;
+    const { error: uploadError } = await db.storage.from("payment-certificates").upload(path, bytes, {
+      contentType: "application/pdf", upsert: false, cacheControl: "private, no-store",
+    });
+    if (uploadError) throw new Error("PDF-ul nu a putut fi arhivat: " + uploadError.message);
+    const { error: updateError } = await db.rpc("set_payment_certificate_pdf_stored", {
+      p_certificate_id: data.certificateId, p_storage_path: path, p_actor: ctx.userId,
+    });
+    if (updateError) {
+      await db.storage.from("payment-certificates").remove([path]);
+      throw new Error(updateError.message);
+    }
+    return { ok: true, path };
+  });
+
+export const paymentDownloadCertificatePdf = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ certificateId: uuid }).parse(input))
+  .handler(async ({ data, context }) => {
+    const db = await getPaymentAdminDb(context as unknown as AuthContext);
+    const { data: certificate, error } = await db.from("payment_certificates")
+      .select("original_pdf_path,pdf_status").eq("id", data.certificateId).maybeSingle();
+    if (error || !certificate || certificate.pdf_status !== "stored" || !certificate.original_pdf_path) throw new Error("PDF-ul original nu este disponibil.");
+    const { data: signed, error: signedError } = await db.storage.from("payment-certificates").createSignedUrl(certificate.original_pdf_path, 60);
+    if (signedError || !signed?.signedUrl) throw new Error("Nu am putut genera linkul temporar pentru PDF.");
+    return { url: signed.signedUrl };
+  });
