@@ -12,7 +12,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { crmAddHistory, crmAddPrivateNote, crmAddRequest, crmGetContact, crmUpdateContact, crmUpdateRequest } from "@/lib/crm.functions";
 
 export const Route=createFileRoute("/_authenticated/admin/crm/$contactId")({head:()=>({meta:[{title:"Fișă persoană — TehnoBootStudio"},{name:"robots",content:"noindex"}]}),component:CrmContactDetail});
-const requestLabels:Record<string,string>={new:"Nouă",in_discussion:"În discuție",waiting:"În așteptare",completed:"Finalizată",not_converted:"Nefinalizată",cancelled:"Anulată"};\nconst financialStatusLabels:Record<string,string>={value_undefined:"Valoare nestabilită",unpaid:"Neachitată",partially_paid:"Achitată parțial",paid:"Achitată integral"};
+const requestLabels:Record<string,string>={new:"Nouă",in_discussion:"În discuție",waiting:"În așteptare",completed:"Finalizată",not_converted:"Nefinalizată",cancelled:"Anulată"};
+const financialStatusLabels:Record<string,string>={value_undefined:"Valoare nestabilită",unpaid:"Neachitată",partially_paid:"Achitată parțial",paid:"Achitată integral"};
 const relationLabels:Record<string,string>={new:"Nou",in_discussion:"În discuție",active_client:"Client activ",recurring_client:"Client recurent",archived:"Arhivat"};
 
 function CrmContactDetail(){
