@@ -260,6 +260,7 @@ export interface FileRoutesByTo {
   '/partner/login': typeof PartnerLoginRoute
   '/portfolio/$categorySlug': typeof PortfolioCategorySlugRoute
   '/q/$token': typeof QTokenRoute
+  '/verify-certificate/$code': typeof VerifyCertificateCodeRoute
   '/admin/commissions': typeof AuthenticatedAdminCommissionsRoute
   '/admin/inquiries': typeof AuthenticatedAdminInquiriesRoute
   '/admin/partners': typeof AuthenticatedAdminPartnersRoute
