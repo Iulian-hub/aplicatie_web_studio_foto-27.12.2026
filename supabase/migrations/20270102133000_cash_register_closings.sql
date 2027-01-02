@@ -74,7 +74,7 @@ BEGIN
       INTO v_adjustments
       FROM public.financial_adjustments a
       LEFT JOIN public.payment_sources s ON s.id=a.source_id
-      WHERE s.source_type='cashbox' AND a.(created_at AT TIME ZONE 'Europe/Bucharest')::date<p_business_date;
+      WHERE s.source_type='cashbox' AND (a.created_at AT TIME ZONE 'Europe/Bucharest')::date<p_business_date;
     v_opening:=v_payments-v_refunds+v_adjustments;
   END IF;
 
@@ -86,7 +86,7 @@ BEGIN
     INTO v_adjustments
     FROM public.financial_adjustments a
     LEFT JOIN public.payment_sources s ON s.id=a.source_id
-    WHERE s.source_type='cashbox' AND a.(created_at AT TIME ZONE 'Europe/Bucharest')::date=p_business_date;
+    WHERE s.source_type='cashbox' AND (a.created_at AT TIME ZONE 'Europe/Bucharest')::date=p_business_date;
 
   v_theoretical:=v_opening+v_payments-v_refunds+v_adjustments;
   RETURN jsonb_build_object('business_date',p_business_date,'is_closed',false,
