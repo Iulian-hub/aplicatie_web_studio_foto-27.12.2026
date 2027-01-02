@@ -245,3 +245,14 @@ export const paymentDownloadCertificatePdf = createServerFn({ method: "GET" })
     if (signedError || !signed?.signedUrl) throw new Error("Nu am putut genera linkul temporar pentru PDF.");
     return { url: signed.signedUrl };
   });
+
+export const publicVerifyPaymentCertificate = createServerFn({ method: "GET" })
+  .inputValidator((input: unknown) => z.object({ code: z.string().regex(/^[a-f0-9]{64}$/i) }).parse(input))
+  .handler(async ({ data }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: rows, error } = await (supabaseAdmin as any).rpc("verify_payment_certificate", { p_code: data.code.toLowerCase() });
+    if (error) throw new Error("Verificarea nu este disponibilă momentan.");
+    const row = Array.isArray(rows) ? rows[0] : null;
+    if (!row) return { found: false as const };
+    return { found: true as const, certificateNumber: row.certificate_number as string, issuedAt: row.issued_at as string, status: row.status as "issued"|"cancelled" };
+  });
