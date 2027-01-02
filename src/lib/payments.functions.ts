@@ -37,6 +37,7 @@ export const paymentDashboard = createServerFn({ method: "GET" })
         ? db.from("crm_requests").select("id,contact_id,service_type,description,status,estimated_amount,final_amount,requested_at,service_date,event_type,service_location,service_notes").eq("contact_id", data.contactId).order("requested_at", { ascending: false })
         : db.from("crm_requests").select("id,contact_id,service_type,description,status,estimated_amount,final_amount,requested_at,service_date,event_type,service_location,service_notes").order("requested_at", { ascending: false }).limit(1000),
       db.from("financial_adjustments").select("*").order("created_at", { ascending: false }).limit(1000),
+      db.from("crm_contacts").select("id,full_name,email,phone").order("full_name", { ascending: true }).limit(1000),
     ]);
     if (payments.error || refunds.error || sources.error || orders.error || adjustments.error || contacts.error) throw new Error("Nu am putut încărca registrul financiar.");
     const refundedByPayment = new Map<string, number>();
@@ -45,6 +46,7 @@ export const paymentDashboard = createServerFn({ method: "GET" })
     const refunded = (refunds.data ?? []).filter((r: any) => r.status === "completed").reduce((s: number, r: any) => s + Number(r.amount), 0);
     const serviceValue = (orders.data ?? []).reduce((s: number, o: any) => s + Number(o.final_amount ?? 0), 0);
     return {
+      contacts: contacts.data ?? [],
       payments: (payments.data ?? []).map((p: any) => ({ ...p, refundedAmount: refundedByPayment.get(p.id) ?? 0, refundableAmount: Math.max(0, Number(p.amount) - (refundedByPayment.get(p.id) ?? 0)) })),
       refunds: refunds.data ?? [], sources: sources.data ?? [], orders: orders.data ?? [], adjustments: adjustments.data ?? [],
       totals: { serviceValue, received, refunded, netReceived: received - refunded, outstanding: Math.max(0, serviceValue - (received - refunded)) },
