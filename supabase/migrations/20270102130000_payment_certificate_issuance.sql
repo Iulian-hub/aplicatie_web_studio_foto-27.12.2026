@@ -7,6 +7,10 @@ INSERT INTO storage.buckets (id,name,public,file_size_limit,allowed_mime_types)
 VALUES ('payment-certificates','payment-certificates',false,10485760,ARRAY['application/pdf'])
 ON CONFLICT (id) DO NOTHING;
 
+INSERT INTO storage.buckets (id,name,public,file_size_limit,allowed_mime_types)
+VALUES ('payment-certificate-assets','payment-certificate-assets',false,1048576,ARRAY['image/png','image/jpeg','image/webp'])
+ON CONFLICT (id) DO NOTHING;
+
 CREATE OR REPLACE FUNCTION public.save_payment_issuer_settings(
   p_snapshot jsonb, p_signature_path text DEFAULT NULL, p_stamp_path text DEFAULT NULL,
   p_logo_path text DEFAULT NULL, p_actor uuid DEFAULT NULL
@@ -20,8 +24,10 @@ BEGIN
   INSERT INTO public.payment_issuer_settings(id,issuer_snapshot,signature_storage_path,stamp_storage_path,logo_storage_path,updated_by,updated_at)
   VALUES(true,p_snapshot,p_signature_path,p_stamp_path,p_logo_path,p_actor,now())
   ON CONFLICT(id) DO UPDATE SET issuer_snapshot=excluded.issuer_snapshot,
-    signature_storage_path=excluded.signature_storage_path,stamp_storage_path=excluded.stamp_storage_path,
-    logo_storage_path=excluded.logo_storage_path,updated_by=excluded.updated_by,updated_at=now();
+    signature_storage_path=coalesce(excluded.signature_storage_path,payment_issuer_settings.signature_storage_path),
+    stamp_storage_path=coalesce(excluded.stamp_storage_path,payment_issuer_settings.stamp_storage_path),
+    logo_storage_path=coalesce(excluded.logo_storage_path,payment_issuer_settings.logo_storage_path),
+    updated_by=excluded.updated_by,updated_at=now();
 END;
 $$;
 
@@ -92,7 +98,12 @@ BEGIN
     total_received,payment_methods_snapshot,include_issuer_signature,include_issuer_stamp,
     include_client_signature_line,created_by,replaces_id
   ) VALUES (
-    'TH',replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''),p_contact_id,'issued',v_issuer.issuer_snapshot,
+    'TH',replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''),p_contact_id,'issued',
+    v_issuer.issuer_snapshot || jsonb_build_object(
+      'signature_storage_path',v_issuer.signature_storage_path,
+      'stamp_storage_path',v_issuer.stamp_storage_path,
+      'logo_storage_path',v_issuer.logo_storage_path
+    ),
     jsonb_build_object('full_name',v_contact.full_name,'email',v_contact.email,'phone',v_contact.phone),
     coalesce(p_service_context,'{}'::jsonb),v_total,coalesce(v_methods,'[]'::jsonb),coalesce(p_include_signature,false),
     coalesce(p_include_stamp,false),coalesce(p_client_signature_line,false),p_actor,p_replaces_id
