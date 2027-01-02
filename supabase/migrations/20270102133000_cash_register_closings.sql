@@ -1,4 +1,8 @@
 -- Immutable daily cash close, derived theoretical balance, and separate post-close corrections.
+ALTER TABLE public.payment_cash_closings ADD COLUMN IF NOT EXISTS opening_balance numeric(12,2) NOT NULL DEFAULT 0;
+ALTER TABLE public.payment_cash_closings ADD COLUMN IF NOT EXISTS cash_received numeric(12,2) NOT NULL DEFAULT 0;
+ALTER TABLE public.payment_cash_closings ADD COLUMN IF NOT EXISTS cash_refunded numeric(12,2) NOT NULL DEFAULT 0;
+ALTER TABLE public.payment_cash_closings ADD COLUMN IF NOT EXISTS cash_adjustments numeric(12,2) NOT NULL DEFAULT 0;
 CREATE TABLE IF NOT EXISTS public.payment_cash_closing_adjustments (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   business_date date NOT NULL,
@@ -32,6 +36,8 @@ BEGIN
     RETURN jsonb_build_object('business_date',p_business_date,'is_closed',true,
       'theoretical_amount',v_closed.theoretical_amount,'counted_amount',v_closed.counted_amount,
       'difference_amount',v_closed.difference_amount,'difference_reason',v_closed.difference_reason,
+      'opening_balance',v_closed.opening_balance,'cash_received',v_closed.cash_received,
+      'cash_refunded',v_closed.cash_refunded,'cash_adjustments',v_closed.cash_adjustments,
       'closed_at',v_closed.closed_at);
   END IF;
 
@@ -106,8 +112,10 @@ BEGIN
   IF v_difference<>0 AND length(trim(coalesce(p_difference_reason,'')))=0 THEN
     RAISE EXCEPTION 'Justificarea diferenței de numerar este obligatorie.';
   END IF;
-  INSERT INTO public.payment_cash_closings(business_date,theoretical_amount,counted_amount,difference_reason,closed_by)
-  VALUES(p_business_date,v_theoretical,p_counted_amount,nullif(trim(coalesce(p_difference_reason,'')),''),p_actor)
+  INSERT INTO public.payment_cash_closings(business_date,theoretical_amount,counted_amount,difference_reason,closed_by,opening_balance,cash_received,cash_refunded,cash_adjustments)
+  VALUES(p_business_date,v_theoretical,p_counted_amount,nullif(trim(coalesce(p_difference_reason,'')),''),p_actor,
+    coalesce((v_summary->>'opening_balance')::numeric,0),coalesce((v_summary->>'cash_received')::numeric,0),
+    coalesce((v_summary->>'cash_refunded')::numeric,0),coalesce((v_summary->>'cash_adjustments')::numeric,0))
   RETURNING id INTO v_id;
   RETURN jsonb_build_object('id',v_id,'theoretical_amount',v_theoretical,'counted_amount',p_counted_amount,'difference_amount',v_difference);
 END;
