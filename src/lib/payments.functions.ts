@@ -35,12 +35,14 @@ export const paymentDashboard = createServerFn({ method: "GET" })
   .handler(async ({ data, context }) => {
     const db = await getPaymentAdminDb(context as unknown as AuthContext);
     let paymentsQuery = db.from("financial_payments").select("id,contact_id,request_id,source_id,method,amount,paid_at,reconciliation_status,reference,notes").order("paid_at", { ascending: false }).limit(1000);
-    let refundsQuery = db.from("financial_refunds").select("id,payment_id,amount,method,refunded_at,reason,status").order("refunded_at", { ascending: false }).limit(1000);\n    let excessQuery = db.from("financial_excess_balances").select("id,payment_id,contact_id,request_id,amount,remaining_amount,status,created_at").order("created_at", { ascending: false }).limit(1000);
+    let refundsQuery = db.from("financial_refunds").select("id,payment_id,amount,method,refunded_at,reason,status").order("refunded_at", { ascending: false }).limit(1000);
+    let excessQuery = db.from("financial_excess_balances").select("id,payment_id,contact_id,request_id,amount,remaining_amount,status,created_at").order("created_at", { ascending: false }).limit(1000);
     if (data.contactId) {
       paymentsQuery = paymentsQuery.eq("contact_id", data.contactId);
       const { data: contactPayments } = await db.from("financial_payments").select("id").eq("contact_id", data.contactId);
       const ids = (contactPayments ?? []).map((p: any) => p.id);
-      refundsQuery = ids.length ? refundsQuery.in("payment_id", ids) : refundsQuery.eq("payment_id", "00000000-0000-0000-0000-000000000000");\n      excessQuery = excessQuery.eq("contact_id", data.contactId);
+      refundsQuery = ids.length ? refundsQuery.in("payment_id", ids) : refundsQuery.eq("payment_id", "00000000-0000-0000-0000-000000000000");
+      excessQuery = excessQuery.eq("contact_id", data.contactId);
     }
     const [payments, refunds, sources, orders, adjustments, contacts, excessBalances] = await Promise.all([
       paymentsQuery, refundsQuery,
@@ -49,7 +51,8 @@ export const paymentDashboard = createServerFn({ method: "GET" })
         ? db.from("crm_requests").select("id,contact_id,service_type,description,status,estimated_amount,final_amount,requested_at,service_date,event_type,service_location,service_notes").eq("contact_id", data.contactId).order("requested_at", { ascending: false })
         : db.from("crm_requests").select("id,contact_id,service_type,description,status,estimated_amount,final_amount,requested_at,service_date,event_type,service_location,service_notes").order("requested_at", { ascending: false }).limit(1000),
       db.from("financial_adjustments").select("*").order("created_at", { ascending: false }).limit(1000),
-      db.from("crm_contacts").select("id,full_name,email,phone").order("full_name", { ascending: true }).limit(1000),\n      excessQuery,
+      db.from("crm_contacts").select("id,full_name,email,phone").order("full_name", { ascending: true }).limit(1000),
+      excessQuery,
     ]);
     if (payments.error || refunds.error || sources.error || orders.error || adjustments.error || contacts.error || excessBalances.error) throw new Error("Nu am putut încărca registrul financiar.");
     const refundedByPayment = new Map<string, number>();
