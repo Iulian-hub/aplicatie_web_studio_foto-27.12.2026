@@ -51,10 +51,13 @@ const defaultCertificateTemplate: CertificateTemplate = {
   ],
 };
 
-function drawContainedImage(ctx: CanvasRenderingContext2D, image: HTMLImageElement, x: number, y: number, width: number, height: number) {
-  const scale = Math.min(width / image.naturalWidth, height / image.naturalHeight);
-  const w = image.naturalWidth * scale;
-  const h = image.naturalHeight * scale;
+function drawContainedImage(ctx: CanvasRenderingContext2D, image: HTMLImageElement | HTMLCanvasElement, x: number, y: number, width: number, height: number) {
+  const sourceWidth = image instanceof HTMLImageElement ? image.naturalWidth : image.width;
+  const sourceHeight = image instanceof HTMLImageElement ? image.naturalHeight : image.height;
+  if (!sourceWidth || !sourceHeight) return;
+  const scale = Math.min(width / sourceWidth, height / sourceHeight);
+  const w = sourceWidth * scale;
+  const h = sourceHeight * scale;
   ctx.drawImage(image, x + (width - w) / 2, y + (height - h) / 2, w, h);
 }
 
@@ -199,7 +202,7 @@ async function buildCertificatePdf(
         drawWrappedText(ctx, verificationUrl, x, y + Math.max(18, fontSize), width, Math.max(14, fontSize * 1.15), bottom);
         break;
       case "qr":
-        if (qrCanvas) drawContainedImage(ctx, qrCanvas as unknown as HTMLImageElement, x, y, width, height);
+        if (qrCanvas) drawContainedImage(ctx, qrCanvas, x, y, width, height);
         else {
           ctx.strokeRect(x, y, width, height);
           ctx.font = "16px Arial";
@@ -302,7 +305,9 @@ export function PaymentCertificatesPanel() {
     const selectedPayments=data.payments.filter((p:any)=>paymentIds.includes(p.id));
     const grouped=selectedPayments.reduce((acc:Record<string,number>,p:any)=>{acc[p.method]=(acc[p.method]??0)+Number(p.amount);return acc;},{});
     const draft:CertificateRecord={id:"preview",number:"TH-0000",verification_code:"0".repeat(64),issued_at:new Date().toISOString(),total_received:selectedPayments.reduce((s:number,p:any)=>s+Number(p.amount),0),issuer_snapshot:data.issuerSettings?.issuer_snapshot??{},customer_snapshot:data.contacts.find((c:any)=>c.id===contactId)??{},service_snapshot:{service_date:serviceContext.serviceDate,event_type:serviceContext.eventType,location:serviceContext.location,notes:serviceContext.notes},payment_methods_snapshot:Object.entries(grouped).map(([method,amount])=>({method,amount:Number(amount)})),include_client_signature_line:clientSignatureLine,include_issuer_signature:includeIssuerSignature,include_issuer_stamp:includeIssuerStamp};
-    const base64=await buildCertificatePdf(draft,items.map(x=>({description:x.description,amount:Number(x.amount)})),window.location.origin+"/verify-certificate/COD-GENERAT-LA-EMITERE",null,data.assetDataUrls,includeIssuerSignature,includeIssuerStamp);
+    const previewVerificationUrl=window.location.origin+"/verify-certificate/COD-GENERAT-LA-EMITERE";
+    flushSync(()=>setQrValue(previewVerificationUrl));
+    const base64=await buildCertificatePdf(draft,items.map(x=>({description:x.description,amount:Number(x.amount)})),previewVerificationUrl,qrRef.current,data.assetDataUrls,includeIssuerSignature,includeIssuerStamp,certificateTemplate);
     if(!base64)throw new Error("Previzualizarea PDF nu a putut fi generată.");
     const bytes=Uint8Array.from(atob(base64),char=>char.charCodeAt(0));
     setPreviewPdfUrl(URL.createObjectURL(new Blob([bytes],{type:"application/pdf"})));
