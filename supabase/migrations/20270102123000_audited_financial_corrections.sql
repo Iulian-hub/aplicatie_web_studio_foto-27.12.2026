@@ -29,7 +29,7 @@ $$;
 CREATE OR REPLACE FUNCTION public.update_financial_payment(
   p_payment_id uuid, p_amount numeric, p_method text, p_paid_at timestamptz,
   p_reference text, p_notes text, p_reason text, p_actor uuid
-) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $
+ ) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $
 DECLARE v_request_id uuid;
 BEGIN
   IF p_amount IS NULL OR p_amount <= 0 THEN RAISE EXCEPTION 'Suma încasării trebuie să fie pozitivă.'; END IF;
