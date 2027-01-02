@@ -29,7 +29,7 @@ $$;
 CREATE OR REPLACE FUNCTION public.update_financial_payment(
   p_payment_id uuid, p_amount numeric, p_method text, p_paid_at timestamptz,
   p_reference text, p_notes text, p_reason text, p_actor uuid
- ) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $
+ ) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE v_request_id uuid;
 BEGIN
   IF p_amount IS NULL OR p_amount <= 0 THEN RAISE EXCEPTION 'Suma încasării trebuie să fie pozitivă.'; END IF;
@@ -44,7 +44,7 @@ BEGIN
     WHERE id=p_payment_id;
   IF v_request_id IS NOT NULL THEN PERFORM public.recalculate_financial_excess_for_request(v_request_id,p_actor); END IF;
 END;
-$;
+$$;
 
 CREATE OR REPLACE FUNCTION public.payment_audit_mutations()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
