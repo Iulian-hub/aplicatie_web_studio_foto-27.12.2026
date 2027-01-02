@@ -220,3 +220,18 @@ REVOKE ALL ON FUNCTION public.create_payment_cash_closing_adjustment(date,text,n
 GRANT EXECUTE ON FUNCTION public.get_payment_cash_summary(date) TO service_role;
 GRANT EXECUTE ON FUNCTION public.close_payment_cash_day(date,numeric,text,uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION public.create_payment_cash_closing_adjustment(date,text,numeric,text,uuid) TO service_role;
+
+CREATE OR REPLACE FUNCTION public.prevent_cash_close_history_mutation()
+RETURNS trigger LANGUAGE plpgsql SET search_path = public AS $$
+BEGIN
+  RAISE EXCEPTION 'Înregistrările de închidere și corecțiile distincte sunt imuabile.';
+END;
+$$;
+DROP TRIGGER IF EXISTS payment_cash_closings_immutable ON public.payment_cash_closings;
+CREATE TRIGGER payment_cash_closings_immutable
+BEFORE UPDATE OR DELETE ON public.payment_cash_closings
+FOR EACH ROW EXECUTE FUNCTION public.prevent_cash_close_history_mutation();
+DROP TRIGGER IF EXISTS payment_cash_closing_adjustments_immutable ON public.payment_cash_closing_adjustments;
+CREATE TRIGGER payment_cash_closing_adjustments_immutable
+BEFORE UPDATE OR DELETE ON public.payment_cash_closing_adjustments
+FOR EACH ROW EXECUTE FUNCTION public.prevent_cash_close_history_mutation();
