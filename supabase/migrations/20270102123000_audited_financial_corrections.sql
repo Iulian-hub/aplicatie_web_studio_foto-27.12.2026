@@ -95,7 +95,7 @@ BEGIN
     WHERE id=p_request_id;
   PERFORM public.recalculate_financial_excess_for_request(p_request_id,p_actor);
 END;
-$;
+$$;
 
 REVOKE ALL ON FUNCTION public.update_crm_request_financial(uuid,text,numeric,text,text,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.update_crm_request_financial(uuid,text,numeric,text,text,uuid) TO service_role;
