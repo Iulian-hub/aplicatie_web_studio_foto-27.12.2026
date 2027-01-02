@@ -66,11 +66,11 @@ export const crmGetContact = createServerFn({ method: "GET" })
       db.from("crm_requests").select("*").eq("contact_id",data.contactId).order("requested_at",{ascending:false}),
       db.from("crm_history").select("*").eq("contact_id",data.contactId).order("occurred_at",{ascending:false}),
       db.from("crm_private_notes").select("*").eq("contact_id",data.contactId).order("created_at",{ascending:false}),
-      db.from("financial_payments").select("id,request_id,amount").eq("contact_id",data.contactId),
+      db.from("financial_payments").select("id,request_id,amount,method,paid_at,reference,notes").eq("contact_id",data.contactId),
     ]);
     const paymentIds=(payments.data??[]).map((row:any)=>row.id);
     const refunds=paymentIds.length
-      ? await db.from("financial_refunds").select("payment_id,amount,status").in("payment_id",paymentIds)
+      ? await db.from("financial_refunds").select("id,payment_id,amount,method,refunded_at,reason,status").in("payment_id",paymentIds)
       : {data:[],error:null};
     if (contact.error || !contact.data) throw new Error("Persoana nu a fost găsită.");
     if (requests.error || history.error || notes.error || payments.error || refunds.error) throw new Error("Nu am putut încărca istoricul CRM și situația financiară.");
@@ -104,7 +104,7 @@ export const crmGetContact = createServerFn({ method: "GET" })
     const excess=ordersWithFinancialStatus.reduce((sum:number,order:any)=>sum+order.excess,0);
     const score = Math.min(100,Math.min(completed.length,5)*10 + Math.min(Math.max(0,completed.length-1),3)*10 + Math.min(spent/100,20));
     const financialSummary={serviceValue,grossReceived,refunded:refundedTotal,netReceived:grossReceived-refundedTotal,allocatedReceived:grossReceived-refundedTotal-unallocatedReceived,unallocatedReceived,outstanding,excess};
-    return {contact:contact.data,requests:ordersWithFinancialStatus.map((order:any)=>({...order,financialHistory:requestsWithFinancialHistory.find((row:any)=>row.id===order.id)?.financialHistory??[]})),history:history.data ?? [],privateNotes:notes.data ?? [],loyaltyScore:Math.round(score),completedCount:completed.length,lifetimeValue:serviceValue,financialSummary};
+    return {contact:contact.data,requests:ordersWithFinancialStatus.map((order:any)=>({...order,financialHistory:requestsWithFinancialHistory.find((row:any)=>row.id===order.id)?.financialHistory??[]})),financialPayments:payments.data??[],financialRefunds:refunds.data??[],history:history.data ?? [],privateNotes:notes.data ?? [],loyaltyScore:Math.round(score),completedCount:completed.length,lifetimeValue:serviceValue,financialSummary};
   });
 
 export const crmCreateContact = createServerFn({ method: "POST" })
