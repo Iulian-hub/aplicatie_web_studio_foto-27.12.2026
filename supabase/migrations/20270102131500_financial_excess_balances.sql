@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS public.financial_excess_audit (
   reason text NOT NULL DEFAULT '',
   occurred_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE public.financial_excess_balances ADD COLUMN IF NOT EXISTS refunded_amount numeric(12,2) NOT NULL DEFAULT 0 CHECK (refunded_amount>=0 AND refunded_amount<=amount);
 ALTER TABLE public.financial_refunds
   ADD COLUMN IF NOT EXISTS excess_amount_applied numeric(12,2) NOT NULL DEFAULT 0
   CHECK (excess_amount_applied >= 0);
@@ -86,7 +87,7 @@ BEGIN
     IF FOUND AND v_excess.remaining_amount>0 THEN
       v_applied:=least(v_excess.remaining_amount,NEW.amount);
       UPDATE public.financial_excess_balances
-        SET remaining_amount=remaining_amount-v_applied,
+        SET remaining_amount=remaining_amount-v_applied,refunded_amount=refunded_amount+v_applied,
             status=CASE WHEN remaining_amount-v_applied=0 THEN 'refunded' ELSE 'unresolved' END,
             resolved_at=CASE WHEN remaining_amount-v_applied=0 THEN now() ELSE NULL END
         WHERE id=v_excess.id;
@@ -99,6 +100,7 @@ BEGIN
     IF FOUND THEN
       UPDATE public.financial_excess_balances
         SET remaining_amount=least(amount,remaining_amount+OLD.excess_amount_applied),
+            refunded_amount=greatest(0,refunded_amount-OLD.excess_amount_applied),
             status='unresolved',resolved_at=NULL
         WHERE id=v_excess.id;
       NEW.excess_amount_applied:=0;
@@ -155,9 +157,9 @@ BEGIN
     SELECT * INTO v_existing FROM public.financial_excess_balances WHERE payment_id=v_payment.id FOR UPDATE;
     IF v_target>0 THEN
       IF FOUND THEN
-        v_refunded_excess:=greatest(0,v_existing.amount-v_existing.remaining_amount);
+        v_refunded_excess:=v_existing.refunded_amount;
         UPDATE public.financial_excess_balances
-          SET amount=v_target+v_refunded_excess,remaining_amount=v_target,status='unresolved',resolved_at=NULL
+          SET amount=v_target+v_refunded_excess,remaining_amount=v_target,refunded_amount=v_refunded_excess,status='unresolved',resolved_at=NULL
           WHERE id=v_existing.id;
         INSERT INTO public.financial_excess_audit(excess_id,action,amount,actor_id,reason)
           VALUES(v_existing.id,'recalculated',v_target,p_actor,'Recalculare după modificarea valorii comenzii sau a încasării.');
