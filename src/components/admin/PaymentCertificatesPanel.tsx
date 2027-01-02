@@ -40,7 +40,7 @@ async function buildCertificatePdf(certificate:CertificateRecord,items:{descript
   const ctx=canvas.getContext("2d");if(!ctx)throw new Error("Nu am putut pregăti documentul PDF.");
   ctx.fillStyle="#ffffff";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.fillStyle="#171717";ctx.textBaseline="top";
   const left=105,right=1135,width=right-left;let y=100;
-  if(logoImage)ctx.drawImage(logoImage,left,y-20,110,75);ctx.font="bold 34px Arial";ctx.fillText("TEHNOBOOTSTUDIO",left+(logoImage?130:0),y);y+=70;
+  if(logoImage)ctx.drawImage(logoImage,left,y-20,110,75);ctx.font="bold 34px Arial";ctx.fillText("Tehno-Boot Studio",left+(logoImage?130:0),y);y+=70;
   ctx.font="bold 48px Arial";ctx.textAlign="center";ctx.fillText("ADEVERINȚĂ DE PLATĂ",620,y);ctx.textAlign="left";y+=82;
   ctx.font="28px Arial";ctx.fillText("Număr: "+certificate.number,left,y);ctx.textAlign="right";ctx.fillText("Data: "+new Date(certificate.issued_at).toLocaleDateString("ro-RO"),right,y);ctx.textAlign="left";y+=70;
   ctx.strokeStyle="#777";ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(right,y);ctx.stroke();y+=42;
@@ -70,8 +70,39 @@ async function buildCertificatePdf(certificate:CertificateRecord,items:{descript
   y+=12;ctx.font="bold 32px Arial";ctx.fillText("TOTAL ÎNCASAT",left,y);ctx.textAlign="right";ctx.fillText(money(certificate.total_received),right,y);ctx.textAlign="left";y+=70;
   ctx.font="24px Arial";y=wrapCanvasText(ctx,"Prezenta adeverință confirmă încasarea sumei menționate mai sus, reprezentând contravaloarea serviciilor indicate în prezentul document.",left,y,width,36);y+=20;
   if(y>canvas.height-360)throw new Error("Documentul are prea multe servicii pentru o singură pagină. Redu numărul de poziții înainte de emitere.");
-  const qrSize=205;if(qrCanvas){ctx.drawImage(qrCanvas,right-qrSize,Math.min(y,canvas.height-qrSize-120),qrSize,qrSize);}else{ctx.strokeStyle="#888";ctx.strokeRect(right-qrSize,Math.min(y,canvas.height-qrSize-120),qrSize,qrSize);ctx.font="22px Arial";ctx.textAlign="center";ctx.fillText("QR la emitere",right-qrSize/2,Math.min(y,canvas.height-qrSize-120)+qrSize/2);ctx.textAlign="left";}
-  ctx.font="19px Arial";wrapCanvasText(ctx,"Verificare online: "+verificationUrl,left,y,width-qrSize-30,28);
+  // Zona de verificare are două coloane independente: URL în stânga, QR în dreapta.
+  // URL-urile sunt împărțite inclusiv în interiorul unui token lung, ca să nu poată
+  // depăși coloana și să intre sub codul QR.
+  const qrSize=205;
+  const footerTop=canvas.height-275;
+  const verificationTop=Math.min(y+18,footerTop-qrSize-18);
+  const qrX=right-qrSize;
+  const qrY=verificationTop;
+  const verificationTextWidth=width-qrSize-36;
+  ctx.font="bold 19px Arial";
+  ctx.fillText("Verificare online:",left,verificationTop+4);
+  ctx.font="17px Arial";
+  const urlText=verificationUrl;
+  const urlWords=urlText.split(/\\s+/);
+  let urlLine="";
+  let urlY=verificationTop+34;
+  const urlLineHeight=25;
+  const drawUrlLine=()=>{if(urlLine){ctx.fillText(urlLine,left,urlY);urlLine="";urlY+=urlLineHeight;}};
+  for(const word of urlWords){
+    let remaining=word;
+    while(remaining.length){
+      let candidate=urlLine?urlLine+" "+remaining:remaining;
+      if(ctx.measureText(candidate).width<=verificationTextWidth){urlLine=candidate;remaining="";continue;}
+      if(urlLine){drawUrlLine();continue;}
+      let cut=remaining.length;
+      while(cut>1&&ctx.measureText(remaining.slice(0,cut)).width>verificationTextWidth)cut--;
+      ctx.fillText(remaining.slice(0,cut),left,urlY);
+      urlY+=urlLineHeight;
+      remaining=remaining.slice(cut);
+    }
+  }
+  drawUrlLine();
+  if(qrCanvas){ctx.drawImage(qrCanvas,qrX,qrY,qrSize,qrSize);}else{ctx.strokeStyle="#888";ctx.strokeRect(qrX,qrY,qrSize,qrSize);ctx.font="22px Arial";ctx.textAlign="center";ctx.fillText("QR la emitere",qrX+qrSize/2,qrY+qrSize/2);ctx.textAlign="left";}
   const footerTop=canvas.height-275;
   if(includeSignature&&signatureImage){ctx.drawImage(signatureImage,left,footerTop,230,100);ctx.font="20px Arial";ctx.fillText("Semnătura emitentului",left,footerTop+105);}
   if(includeStamp&&stampImage)ctx.drawImage(stampImage,right-155,footerTop-10,145,145);
