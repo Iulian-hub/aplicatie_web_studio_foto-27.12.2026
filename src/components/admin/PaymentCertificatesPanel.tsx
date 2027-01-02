@@ -94,6 +94,16 @@ export function PaymentCertificatesPanel() {
     return certificate;
   },onSuccess:async(certificate)=>{setIssued(certificate);setPaymentIds([]);setItems([{description:"",amount:""}]);await refresh();toast.success("Adeverința "+certificate.number+" a fost emisă și arhivată.");},onError:async(e:Error)=>{await refresh();toast.error(e.message+" Dacă numărul a fost deja alocat, verifică lista adeverințelor înainte de a reîncerca.");}});
   const downloadPdf=useMutation({mutationFn:async(id:string)=>download({data:{certificateId:id}}),onSuccess:r=>setDownloadUrl(r.url),onError:(e:Error)=>toast.error(e.message)});
+  const retryPdf=useMutation({mutationFn:async(certificate:any)=>{
+    const record:CertificateRecord={id:certificate.id,number:certificate.certificate_prefix+"-"+String(certificate.certificate_number).padStart(4,"0"),verification_code:certificate.verification_code,issued_at:certificate.issued_at,total_received:Number(certificate.total_received),issuer_snapshot:certificate.issuer_snapshot,customer_snapshot:certificate.customer_snapshot,payment_methods_snapshot:certificate.payment_methods_snapshot??[],include_client_signature_line:certificate.include_client_signature_line};
+    const verificationUrl=window.location.origin+"/verify-certificate/"+record.verification_code;
+    flushSync(()=>setQrValue(verificationUrl));
+    const certificateItems=data.certificateItems.filter((item:any)=>item.certificate_id===record.id).map((item:any)=>({description:item.description,amount:Number(item.amount)}));
+    if(!certificateItems.length)throw new Error("Adeverința nu are poziții de servicii pentru reconstruirea PDF-ului.");
+    const pdfBase64=buildCertificatePdf(record,certificateItems,verificationUrl,qrRef.current);
+    await upload({data:{certificateId:record.id,pdfBase64}});
+    return record;
+  },onSuccess:async(record)=>{setIssued(record);await refresh();toast.success("PDF-ul original pentru "+record.number+" a fost arhivat.");},onError:(e:Error)=>toast.error(e.message)});
   if(isLoading)return <p className="text-sm text-muted-foreground">Se încarcă adeverințele…</p>;
   if(error||!data)return <p className="text-sm text-destructive">{error instanceof Error?error.message:"Nu am putut încărca adeverințele."}</p>;
   const selectedContact=data.contacts.find((c:any)=>c.id===contactId);
@@ -134,7 +144,7 @@ export function PaymentCertificatesPanel() {
     </section>
     <section className="rounded-2xl border border-border bg-card p-5">
       <h2 className="mb-4 font-serif text-2xl">Arhiva adeverințelor</h2>
-      <div className="space-y-3">{data.certificates.map((c:any)=><div key={c.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3"><div><p className="font-medium">{c.certificate_prefix}-{String(c.certificate_number).padStart(4,"0")} · {c.customer_snapshot?.full_name||"Client"}</p><p className="mt-1 text-xs text-muted-foreground">{new Date(c.issued_at).toLocaleString("ro-RO")} · {money(Number(c.total_received))}</p><p className="mt-1 text-xs">{c.status==="issued"?"Validă":"Anulată"} · PDF: {c.pdf_status==="stored"?"Arhivat":"În așteptare"}</p></div>{c.pdf_status==="stored"?<Button size="sm" variant="outline" onClick={()=>downloadPdf.mutate(c.id)} disabled={downloadPdf.isPending}>Descarcă PDF original</Button>:<span className="text-xs text-amber-700">PDF ne-arhivat</span>}</div>)}</div>
+      <div className="space-y-3">{data.certificates.map((c:any)=><div key={c.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3"><div><p className="font-medium">{c.certificate_prefix}-{String(c.certificate_number).padStart(4,"0")} · {c.customer_snapshot?.full_name||"Client"}</p><p className="mt-1 text-xs text-muted-foreground">{new Date(c.issued_at).toLocaleString("ro-RO")} · {money(Number(c.total_received))}</p><p className="mt-1 text-xs">{c.status==="issued"?"Validă":"Anulată"} · PDF: {c.pdf_status==="stored"?"Arhivat":"În așteptare"}</p></div>{c.pdf_status==="stored"?<Button size="sm" variant="outline" onClick={()=>downloadPdf.mutate(c.id)} disabled={downloadPdf.isPending}>Descarcă PDF original</Button>:c.status==="issued"?<Button size="sm" variant="outline" onClick={()=>retryPdf.mutate(c)} disabled={retryPdf.isPending}>Generează / reia PDF</Button>:<span className="text-xs text-amber-700">PDF ne-arhivat</span>}</div>)}</div>
       {data.certificates.length===0?<p className="text-sm text-muted-foreground">Nu există încă adeverințe emise.</p>:null}
     </section>
   </div>;
