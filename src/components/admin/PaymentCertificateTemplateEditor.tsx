@@ -96,7 +96,11 @@ export function PaymentCertificateTemplateEditor({ onTemplateChange }: { onTempl
       const target = index + direction;
       if (target < 0 || target >= current.length) return current;
       const next = [...current];
-      [next[index], next[target]] = [next[target], next[index]];
+      const currentElement = next[index];
+      const targetElement = next[target];
+      if (!currentElement || !targetElement) return current;
+      next[index] = targetElement;
+      next[target] = currentElement;
       return next;
     });
   };
