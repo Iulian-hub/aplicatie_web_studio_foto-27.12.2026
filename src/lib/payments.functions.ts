@@ -151,7 +151,7 @@ export const paymentCertificateDashboard = createServerFn({ method: "GET" })
   .handler(async ({ data, context }) => {
     const db = await getPaymentAdminDb(context as unknown as AuthContext);
     let certificatesQuery = db.from("payment_certificates")
-      .select("id,certificate_number,certificate_prefix,verification_code,contact_id,status,issued_at,total_received,original_pdf_path,pdf_status,cancelled_at,cancellation_reason,reissued_as_id,replaces_id,customer_snapshot,issuer_snapshot,payment_methods_snapshot,include_client_signature_line")
+      .select("id,certificate_number,certificate_prefix,verification_code,contact_id,status,issued_at,total_received,original_pdf_path,pdf_status,cancelled_at,cancellation_reason,reissued_as_id,replaces_id,customer_snapshot,issuer_snapshot,service_snapshot,payment_methods_snapshot,include_client_signature_line")
       .order("issued_at", { ascending: false }).limit(500);
     if (data.contactId) certificatesQuery = certificatesQuery.eq("contact_id", data.contactId);
     const [certificates, settings, contacts, payments, certificatePayments, certificateItems] = await Promise.all([
