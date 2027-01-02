@@ -128,6 +128,7 @@ export function PaymentCertificatesPanel() {
     const grouped=selectedPayments.reduce((acc:Record<string,number>,p:any)=>{acc[p.method]=(acc[p.method]??0)+Number(p.amount);return acc;},{});
     const draft:CertificateRecord={id:"preview",number:"TH-0000",verification_code:"0".repeat(64),issued_at:new Date().toISOString(),total_received:selectedPayments.reduce((s:number,p:any)=>s+Number(p.amount),0),issuer_snapshot:data.issuerSettings?.issuer_snapshot??{},customer_snapshot:data.contacts.find((c:any)=>c.id===contactId)??{},service_snapshot:{service_date:serviceContext.serviceDate,event_type:serviceContext.eventType,location:serviceContext.location,notes:serviceContext.notes},payment_methods_snapshot:Object.entries(grouped).map(([method,amount])=>({method,amount:Number(amount)})),include_client_signature_line:clientSignatureLine};
     const base64=buildCertificatePdf(draft,items.map(x=>({description:x.description,amount:Number(x.amount)})),window.location.origin+"/verify-certificate/COD-GENERAT-LA-EMITERE",null);
+    if(!base64)throw new Error("Previzualizarea PDF nu a putut fi generată.");
     const bytes=Uint8Array.from(atob(base64),char=>char.charCodeAt(0));
     setPreviewPdfUrl(URL.createObjectURL(new Blob([bytes],{type:"application/pdf"})));
     setPreviewOpen(true);
