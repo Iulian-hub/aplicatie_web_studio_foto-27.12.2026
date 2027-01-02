@@ -159,6 +159,7 @@ export const paymentCertificateDashboard = createServerFn({ method: "GET" })
       db.from("payment_issuer_settings").select("issuer_snapshot,signature_storage_path,stamp_storage_path,logo_storage_path").eq("id", true).maybeSingle(),
       db.from("crm_contacts").select("id,full_name,email,phone").order("full_name", { ascending: true }).limit(1000),
       db.from("financial_payments").select("id,contact_id,method,amount,paid_at,reference").order("paid_at", { ascending: false }).limit(1000),
+      db.from("payment_certificate_payments").select("payment_id,is_active").eq("is_active", true),
     ]);
     if (certificates.error || settings.error || contacts.error || payments.error || certificatePayments.error) throw new Error("Nu am putut încărca adeverințele și setările emitentului.");
     return { certificates: certificates.data ?? [], issuerSettings: settings.data ?? null, contacts: contacts.data ?? [], payments: payments.data ?? [], activePaymentIds: (certificatePayments.data ?? []).map((row: {payment_id:string}) => row.payment_id) };
