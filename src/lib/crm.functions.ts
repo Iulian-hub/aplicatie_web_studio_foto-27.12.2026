@@ -61,14 +61,17 @@ export const crmGetContact = createServerFn({ method: "GET" })
   .inputValidator((input: unknown) => z.object({ contactId }).parse(input))
   .handler(async ({ data, context }) => {
     const db = await getAdminDb(context as unknown as AuthContext);
-    const [contact,requests,history,notes,payments,refunds] = await Promise.all([
+    const [contact,requests,history,notes,payments] = await Promise.all([
       db.from("crm_contacts").select("*").eq("id",data.contactId).maybeSingle(),
       db.from("crm_requests").select("*").eq("contact_id",data.contactId).order("requested_at",{ascending:false}),
       db.from("crm_history").select("*").eq("contact_id",data.contactId).order("occurred_at",{ascending:false}),
       db.from("crm_private_notes").select("*").eq("contact_id",data.contactId).order("created_at",{ascending:false}),
       db.from("financial_payments").select("id,request_id,amount").eq("contact_id",data.contactId),
-      db.from("financial_refunds").select("payment_id,amount,status").in("payment_id", (await db.from("financial_payments").select("id").eq("contact_id",data.contactId)).data?.map((row:any)=>row.id) ?? []),
     ]);
+    const paymentIds=(payments.data??[]).map((row:any)=>row.id);
+    const refunds=paymentIds.length
+      ? await db.from("financial_refunds").select("payment_id,amount,status").in("payment_id",paymentIds)
+      : {data:[],error:null};
     if (contact.error || !contact.data) throw new Error("Persoana nu a fost găsită.");
     if (requests.error || history.error || notes.error || payments.error || refunds.error) throw new Error("Nu am putut încărca istoricul CRM și situația financiară.");
     const requestIds=(requests.data??[]).map((item:any)=>item.id);
