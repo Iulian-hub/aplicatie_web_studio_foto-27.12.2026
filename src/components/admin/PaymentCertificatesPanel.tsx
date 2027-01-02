@@ -83,7 +83,7 @@ async function buildCertificatePdf(certificate:CertificateRecord,items:{descript
   ctx.fillText("Verificare online:",left,verificationTop+4);
   ctx.font="17px Arial";
   const urlText=verificationUrl;
-  const urlWords=urlText.split(/\\s+/);
+  const urlWords=urlText.split(/\s+/);
   let urlLine="";
   let urlY=verificationTop+34;
   const urlLineHeight=25;
