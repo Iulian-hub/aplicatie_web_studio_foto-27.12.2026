@@ -1,0 +1,118 @@
+-- Track overpayments separately from the order balance and consume them first on refunds.
+CREATE TABLE IF NOT EXISTS public.financial_excess_balances (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  payment_id uuid NOT NULL UNIQUE REFERENCES public.financial_payments(id) ON DELETE RESTRICT,
+  contact_id uuid NOT NULL REFERENCES public.crm_contacts(id) ON DELETE RESTRICT,
+  request_id uuid REFERENCES public.crm_requests(id) ON DELETE RESTRICT,
+  amount numeric(12,2) NOT NULL CHECK (amount > 0),
+  remaining_amount numeric(12,2) NOT NULL CHECK (remaining_amount >= 0 AND remaining_amount <= amount),
+  status text NOT NULL DEFAULT 'unresolved' CHECK (status IN ('unresolved','refunded','resolved')),
+  created_by uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  resolved_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS financial_excess_contact_idx ON public.financial_excess_balances(contact_id,status,created_at DESC);
+CREATE TABLE IF NOT EXISTS public.financial_excess_audit (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  excess_id uuid NOT NULL REFERENCES public.financial_excess_balances(id) ON DELETE RESTRICT,
+  action text NOT NULL CHECK (action IN ('created','refund_applied','refund_reversed','resolved')),
+  amount numeric(12,2) NOT NULL CHECK (amount >= 0),
+  actor_id uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  reason text NOT NULL DEFAULT '',
+  occurred_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public.financial_refunds
+  ADD COLUMN IF NOT EXISTS excess_amount_applied numeric(12,2) NOT NULL DEFAULT 0
+  CHECK (excess_amount_applied >= 0);
+
+ALTER TABLE public.financial_excess_balances ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.financial_excess_audit ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.financial_excess_balances,public.financial_excess_audit FROM anon,authenticated;
+GRANT ALL ON public.financial_excess_balances,public.financial_excess_audit TO service_role;
+
+CREATE OR REPLACE FUNCTION public.record_financial_payment(
+  p_contact_id uuid,p_request_id uuid,p_source_id uuid,p_method text,p_amount numeric,
+  p_paid_at timestamptz,p_reference text,p_notes text,p_actor uuid
+) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_request public.crm_requests%ROWTYPE;
+  v_existing_net numeric(12,2):=0;
+  v_previous_excess numeric(12,2):=0;
+  v_new_excess numeric(12,2):=0;
+  v_payment_id uuid;
+  v_excess_id uuid;
+BEGIN
+  IF p_amount IS NULL OR p_amount<=0 THEN RAISE EXCEPTION 'Suma încasării trebuie să fie pozitivă.'; END IF;
+  IF p_method NOT IN ('cash','bank_transfer','card','revolut','other') THEN RAISE EXCEPTION 'Metodă de încasare invalidă.'; END IF;
+  IF p_request_id IS NOT NULL THEN
+    SELECT * INTO v_request FROM public.crm_requests WHERE id=p_request_id AND contact_id=p_contact_id FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'Comanda selectată nu aparține clientului.'; END IF;
+    IF v_request.final_amount IS NOT NULL THEN
+      SELECT coalesce(sum(p.amount-coalesce(r.refunded,0)),0) INTO v_existing_net
+      FROM public.financial_payments p
+      LEFT JOIN (
+        SELECT payment_id,sum(amount) AS refunded FROM public.financial_refunds WHERE status='completed' GROUP BY payment_id
+      ) r ON r.payment_id=p.id
+      WHERE p.request_id=p_request_id;
+      v_previous_excess:=greatest(0,v_existing_net-v_request.final_amount);
+      v_new_excess:=greatest(0,v_existing_net+p_amount-v_request.final_amount)-v_previous_excess;
+    END IF;
+  END IF;
+  IF p_source_id IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM public.payment_sources WHERE id=p_source_id AND is_active AND method=p_method
+  ) THEN RAISE EXCEPTION 'Sursa de încasare nu este activă sau nu corespunde metodei selectate.'; END IF;
+
+  INSERT INTO public.financial_payments(contact_id,request_id,source_id,method,amount,paid_at,reference,notes,created_by)
+  VALUES(p_contact_id,p_request_id,p_source_id,p_method,p_amount,coalesce(p_paid_at,now()),p_reference,coalesce(p_notes,''),p_actor)
+  RETURNING id INTO v_payment_id;
+
+  IF v_new_excess>0 THEN
+    INSERT INTO public.financial_excess_balances(payment_id,contact_id,request_id,amount,remaining_amount,created_by)
+    VALUES(v_payment_id,p_contact_id,p_request_id,v_new_excess,v_new_excess,p_actor)
+    RETURNING id INTO v_excess_id;
+    INSERT INTO public.financial_excess_audit(excess_id,action,amount,actor_id,reason)
+    VALUES(v_excess_id,'created',v_new_excess,p_actor,'Diferență peste valoarea comenzii la înregistrarea încasării.');
+  END IF;
+  RETURN jsonb_build_object('id',v_payment_id,'excess_amount',v_new_excess);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.apply_refund_to_financial_excess()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE v_excess public.financial_excess_balances%ROWTYPE; v_applied numeric(12,2);
+BEGIN
+  IF TG_OP='INSERT' AND NEW.status='completed' THEN
+    SELECT * INTO v_excess FROM public.financial_excess_balances WHERE payment_id=NEW.payment_id FOR UPDATE;
+    IF FOUND AND v_excess.remaining_amount>0 THEN
+      v_applied:=least(v_excess.remaining_amount,NEW.amount);
+      UPDATE public.financial_excess_balances
+        SET remaining_amount=remaining_amount-v_applied,
+            status=CASE WHEN remaining_amount-v_applied=0 THEN 'refunded' ELSE 'unresolved' END,
+            resolved_at=CASE WHEN remaining_amount-v_applied=0 THEN now() ELSE NULL END
+        WHERE id=v_excess.id;
+      NEW.excess_amount_applied:=v_applied;
+      INSERT INTO public.financial_excess_audit(excess_id,action,amount,actor_id,reason)
+      VALUES(v_excess.id,'refund_applied',v_applied,NEW.created_by,NEW.reason);
+    END IF;
+  ELSIF TG_OP='UPDATE' AND OLD.status='completed' AND NEW.status='cancelled' AND OLD.excess_amount_applied>0 THEN
+    SELECT * INTO v_excess FROM public.financial_excess_balances WHERE payment_id=OLD.payment_id FOR UPDATE;
+    IF FOUND THEN
+      UPDATE public.financial_excess_balances
+        SET remaining_amount=least(amount,remaining_amount+OLD.excess_amount_applied),
+            status='unresolved',resolved_at=NULL
+        WHERE id=v_excess.id;
+      NEW.excess_amount_applied:=0;
+      INSERT INTO public.financial_excess_audit(excess_id,action,amount,actor_id,reason)
+      VALUES(v_excess.id,'refund_reversed',OLD.excess_amount_applied,NEW.cancelled_by,coalesce(NEW.cancellation_reason,'Anulare restituire'));
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS financial_refunds_excess_trigger ON public.financial_refunds;
+CREATE TRIGGER financial_refunds_excess_trigger
+BEFORE INSERT OR UPDATE OF status ON public.financial_refunds
+FOR EACH ROW EXECUTE FUNCTION public.apply_refund_to_financial_excess();
+
+REVOKE ALL ON FUNCTION public.record_financial_payment(uuid,uuid,uuid,text,numeric,timestamptz,text,text,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.record_financial_payment(uuid,uuid,uuid,text,numeric,timestamptz,text,text,uuid) TO service_role;
