@@ -108,7 +108,7 @@ export function PaymentCertificatesPanel() {
     const selectedPayments=data.payments.filter((p:any)=>paymentIds.includes(p.id));
     const grouped=selectedPayments.reduce((acc:Record<string,number>,p:any)=>{acc[p.method]=(acc[p.method]??0)+Number(p.amount);return acc;},{});
     const draft:CertificateRecord={id:"preview",number:"TH-0000",verification_code:"0".repeat(64),issued_at:new Date().toISOString(),total_received:selectedPayments.reduce((s:number,p:any)=>s+Number(p.amount),0),issuer_snapshot:data.issuerSettings?.issuer_snapshot??{},customer_snapshot:data.contacts.find((c:any)=>c.id===contactId)??{},service_snapshot:{service_date:serviceContext.serviceDate,event_type:serviceContext.eventType,location:serviceContext.location,notes:serviceContext.notes},payment_methods_snapshot:Object.entries(grouped).map(([method,amount])=>({method,amount:Number(amount)})),include_client_signature_line:clientSignatureLine,include_issuer_signature:includeIssuerSignature,include_issuer_stamp:includeIssuerStamp};
-    buildCertificatePdf(draft,items.map(x=>({description:x.description,amount:Number(x.amount)})),window.location.origin+"/verify-certificate/"+draft.verification_code,qrRef.current);
+    await buildCertificatePdf(draft,items.map(x=>({description:x.description,amount:Number(x.amount)})),window.location.origin+"/verify-certificate/"+draft.verification_code,qrRef.current,data.assetDataUrls,includeIssuerSignature,includeIssuerStamp);
     setIssued(null);
     const result=await issue({data:{contactId,paymentIds,items:items.map(x=>({description:x.description,amount:Number(x.amount)})),includeSignature:includeIssuerSignature,includeStamp:includeIssuerStamp,clientSignatureLine,replacesId:replacesId||undefined,serviceContext:{serviceDate:serviceContext.serviceDate||null,eventType:serviceContext.eventType,location:serviceContext.location,notes:serviceContext.notes}}});
     const certificate=result as CertificateRecord;
@@ -128,7 +128,8 @@ export function PaymentCertificatesPanel() {
     flushSync(()=>setQrValue(verificationUrl));
     const certificateItems=(data?.certificateItems ?? []).filter((item:any)=>item.certificate_id===record.id).map((item:any)=>({description:item.description,amount:Number(item.amount)}));
     if(!certificateItems.length)throw new Error("Adeverința nu are poziții de servicii pentru reconstruirea PDF-ului.");
-    const assets=await getCertificateAssets({data:{certificateId:record.id}});\n    const pdfBase64=await buildCertificatePdf(record,certificateItems,verificationUrl,qrRef.current,assets,record.include_issuer_signature,record.include_issuer_stamp);
+    const assets=await getCertificateAssets({data:{certificateId:record.id}});
+    const pdfBase64=await buildCertificatePdf(record,certificateItems,verificationUrl,qrRef.current,assets,record.include_issuer_signature,record.include_issuer_stamp);
     await upload({data:{certificateId:record.id,pdfBase64}});
     return record;
   },onSuccess:async(record)=>{setIssued(record);await refresh();toast.success("PDF-ul original pentru "+record.number+" a fost arhivat.");},onError:(e:Error)=>toast.error(e.message)});
@@ -138,7 +139,7 @@ export function PaymentCertificatesPanel() {
   const alreadyUsed=new Set(data.activePaymentIds??[]);
   const availablePayments=data.payments.filter((p:any)=>p.contact_id===contactId&&!alreadyUsed.has(p.id));
   const selectedTotal=data.payments.filter((p:any)=>paymentIds.includes(p.id)).reduce((sum:number,p:any)=>sum+Number(p.amount),0);
-  const makePreview=()=>{
+  const makePreview=async()=>{
     const selectedPayments=data.payments.filter((p:any)=>paymentIds.includes(p.id));
     const grouped=selectedPayments.reduce((acc:Record<string,number>,p:any)=>{acc[p.method]=(acc[p.method]??0)+Number(p.amount);return acc;},{});
     const draft:CertificateRecord={id:"preview",number:"TH-0000",verification_code:"0".repeat(64),issued_at:new Date().toISOString(),total_received:selectedPayments.reduce((s:number,p:any)=>s+Number(p.amount),0),issuer_snapshot:data.issuerSettings?.issuer_snapshot??{},customer_snapshot:data.contacts.find((c:any)=>c.id===contactId)??{},service_snapshot:{service_date:serviceContext.serviceDate,event_type:serviceContext.eventType,location:serviceContext.location,notes:serviceContext.notes},payment_methods_snapshot:Object.entries(grouped).map(([method,amount])=>({method,amount:Number(amount)})),include_client_signature_line:clientSignatureLine};
@@ -160,6 +161,22 @@ export function PaymentCertificatesPanel() {
         <div className="space-y-1"><Label>E-mail</Label><Input type="email" value={issuer.email} onChange={e=>setIssuer({...issuer,email:e.target.value})}/></div>
         <div className="space-y-1"><Label>Identificator fiscal (opțional)</Label><Input value={issuer.taxIdentifier} onChange={e=>setIssuer({...issuer,taxIdentifier:e.target.value})}/></div>
         <div className="flex items-end"><Button variant="outline" disabled={saveSettings.isPending}>{saveSettings.isPending?"Se salvează…":"Salvează datele emitentului"}</Button></div>
+        <div className="space-y-2 sm:col-span-2">
+          <Label>Logo emitent (PNG, JPEG sau WebP, maximum 1 MB)</Label>
+          <Input type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>{const file=e.target.files?.[0];if(file)uploadAssetMutation.mutate({assetType:"logo",file});e.currentTarget.value="";}}/>
+          {data.assetDataUrls?.logo?<img src={data.assetDataUrls.logo} alt="Logo emitent" className="h-16 max-w-48 rounded border border-border object-contain p-1"/>:<p className="text-xs text-muted-foreground">Nu este încărcat un logo.</p>}
+        </div>
+        <div className="space-y-2">
+          <Label>Imagine semnătură (PNG, JPEG sau WebP, maximum 1 MB)</Label>
+          <Input type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>{const file=e.target.files?.[0];if(file)uploadAssetMutation.mutate({assetType:"signature",file});e.currentTarget.value="";}}/>
+          {data.assetDataUrls?.signature?<img src={data.assetDataUrls.signature} alt="Semnătură emitent" className="h-16 max-w-48 rounded border border-border object-contain p-1"/>:<p className="text-xs text-muted-foreground">Nu este încărcată o semnătură.</p>}
+        </div>
+        <div className="space-y-2">
+          <Label>Imagine ștampilă (PNG, JPEG sau WebP, maximum 1 MB)</Label>
+          <Input type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>{const file=e.target.files?.[0];if(file)uploadAssetMutation.mutate({assetType:"stamp",file});e.currentTarget.value="";}}/>
+          {data.assetDataUrls?.stamp?<img src={data.assetDataUrls.stamp} alt="Ștampilă emitent" className="h-16 max-w-48 rounded border border-border object-contain p-1"/>:<p className="text-xs text-muted-foreground">Nu este încărcată o ștampilă.</p>}
+        </div>
+
       </form>
     </section>
     <section className="rounded-2xl border border-border bg-card p-5">
@@ -179,8 +196,10 @@ export function PaymentCertificatesPanel() {
         <div className="space-y-2"><div className="flex items-center justify-between"><Label>Servicii și valori</Label><Button type="button" size="sm" variant="outline" onClick={()=>setItems([...items,{description:"",amount:""}])}>Adaugă serviciu</Button></div>
           {items.map((item,index)=><div key={index} className="grid gap-2 sm:grid-cols-[1fr_180px_auto]"><Input placeholder="Denumirea serviciului" value={item.description} onChange={e=>setItems(items.map((x,i)=>i===index?{...x,description:e.target.value}:x))}/><Input type="number" min="0" step="0.01" placeholder="Valoare (RON)" value={item.amount} onChange={e=>setItems(items.map((x,i)=>i===index?{...x,amount:e.target.value}:x))}/>{items.length>1?<Button type="button" variant="ghost" onClick={()=>setItems(items.filter((_,i)=>i!==index))}>Elimină</Button>:null}</div>)}
         </div>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={includeIssuerSignature} disabled={!data.assetDataUrls?.signature} onChange={e=>setIncludeIssuerSignature(e.target.checked)}/>Include semnătura emitentului în PDF</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={includeIssuerStamp} disabled={!data.assetDataUrls?.stamp} onChange={e=>setIncludeIssuerStamp(e.target.checked)}/>Include ștampila emitentului în PDF</label>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={clientSignatureLine} onChange={e=>setClientSignatureLine(e.target.checked)}/>Include linie pentru semnătura clientului</label>
-        <div><Button type="button" disabled={!data.issuerSettings||!contactId||paymentIds.length===0||items.some(x=>!x.description.trim()||x.amount===""||!Number.isFinite(Number(x.amount))||Number(x.amount)<0)} onClick={()=>{try{makePreview();}catch(e){toast.error(e instanceof Error?e.message:"Previzualizarea nu a putut fi generată.");}}}>Previzualizează adeverința</Button></div>
+        <div><Button type="button" disabled={!data.issuerSettings||!contactId||paymentIds.length===0||items.some(x=>!x.description.trim()||x.amount===""||!Number.isFinite(Number(x.amount))||Number(x.amount)<0)} onClick={async()=>{try{await makePreview();}catch(e){toast.error(e instanceof Error?e.message:"Previzualizarea nu a putut fi generată.");}}}>Previzualizează adeverința</Button></div>
         {previewOpen?<div className="space-y-4 rounded-xl border border-primary/30 bg-muted/20 p-4">
           <h3 className="font-serif text-xl">Previzualizare înainte de emitere</h3>
           {previewPdfUrl?<iframe title="Previzualizare PDF adeverință" src={previewPdfUrl} className="h-[70vh] w-full rounded-lg border border-border bg-white"/>:null}
@@ -189,7 +208,7 @@ export function PaymentCertificatesPanel() {
           <div><p className="mb-2 text-xs text-muted-foreground">Încasări selectate</p>{data.payments.filter((p:any)=>paymentIds.includes(p.id)).map((p:any)=><div key={p.id} className="flex justify-between gap-3 py-1 text-sm"><span>{methodLabels[p.method]} · {new Date(p.paid_at).toLocaleDateString("ro-RO")}</span><strong>{money(Number(p.amount))}</strong></div>)}</div>
           <div className="flex items-center justify-between border-t border-border pt-3"><span className="font-semibold">Total încasat</span><strong className="text-lg">{money(selectedTotal)}</strong></div>
           <p className="text-xs text-muted-foreground">Numărul TH și codul QR vor fi alocate după confirmare. După emitere, documentul original nu va putea fi modificat; corectarea se va face prin anulare și reemitere.</p>
-          <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" onClick={()=>setPreviewOpen(false)}>Înapoi la editare</Button><Button type="button" variant="outline" onClick={()=>{try{makePreview();}catch(e){toast.error(e instanceof Error?e.message:"Previzualizarea nu a putut fi actualizată.");}}}>Actualizează previzualizarea</Button><Button type="button" disabled={issueCertificate.isPending} onClick={()=>issueCertificate.mutate()}>{issueCertificate.isPending?"Se emite și se arhivează…":"Confirmă și emite adeverința"}</Button></div>
+          <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" onClick={()=>setPreviewOpen(false)}>Înapoi la editare</Button><Button type="button" variant="outline" onClick={async()=>{try{await makePreview();}catch(e){toast.error(e instanceof Error?e.message:"Previzualizarea nu a putut fi actualizată.");}}}>Actualizează previzualizarea</Button><Button type="button" disabled={issueCertificate.isPending} onClick={()=>issueCertificate.mutate()}>{issueCertificate.isPending?"Se emite și se arhivează…":"Confirmă și emite adeverința"}</Button></div>
         </div>:null}
         {issued?<p className="text-sm text-emerald-700">Adeverința {issued.number} a fost emisă și arhivată cu succes.</p>:null}
         {downloadUrl?<a className="text-sm underline" href={downloadUrl} target="_blank" rel="noreferrer">Deschide PDF-ul original</a>:null}
