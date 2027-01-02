@@ -8,7 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { paymentCancelRefund, paymentCreatePayment, paymentCreateRefund, paymentCreateSource, paymentDashboard } from "@/lib/payments.functions";
-import { PaymentCertificatesPanel } from "@/components/admin/PaymentCertificatesPanel";\nimport { CashRegisterPanel } from "@/components/admin/CashRegisterPanel";
+import { PaymentCertificatesPanel } from "@/components/admin/PaymentCertificatesPanel";
+import { CashRegisterPanel } from "@/components/admin/CashRegisterPanel";
 
 export const Route = createFileRoute("/_authenticated/admin/payments")({
   head: () => ({ meta: [{ title: "Evidență financiară — TehnoBootStudio" }, { name: "robots", content: "noindex" }] }),
@@ -87,7 +88,8 @@ function PaymentLedger() {
         <form className="mt-5 space-y-2 border-t border-border pt-4" onSubmit={e=>{e.preventDefault();cancel.mutate();}}><Label>Anulează o restituire introdusă greșit</Label><select required value={refundCancel.id} onChange={e=>setRefundCancel({...refundCancel,id:e.target.value})} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"><option value="">Selectează restituirea</option>{data.refunds.filter((r:any)=>r.status==="completed").map((r:any)=><option key={r.id} value={r.id}>{money(Number(r.amount))} · {r.reason}</option>)}</select><Input required value={refundCancel.reason} onChange={e=>setRefundCancel({...refundCancel,reason:e.target.value})} placeholder="Motivul anulării"/><Button variant="outline" disabled={cancel.isPending||!refundCancel.id||!refundCancel.reason.trim()}>Anulează în istoric</Button></form>
       </div>
     </section>
-    <CashRegisterPanel />\n    <PaymentCertificatesPanel />
+    <CashRegisterPanel />
+    <PaymentCertificatesPanel />
     <p className="mt-6 text-xs text-muted-foreground">Aceasta este prima etapă a registrului financiar. Emiterea PDF, numerotarea TH, verificarea QR, reconcilierea extraselor și închiderea zilnică a numerarului vor fi adăugate în etapele următoare. Nicio adeverință nu este emisă automat de această pagină.</p>
   </AdminShell>;
 }
