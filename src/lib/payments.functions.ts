@@ -35,23 +35,23 @@ export const paymentDashboard = createServerFn({ method: "GET" })
   .handler(async ({ data, context }) => {
     const db = await getPaymentAdminDb(context as unknown as AuthContext);
     let paymentsQuery = db.from("financial_payments").select("id,contact_id,request_id,source_id,method,amount,paid_at,reconciliation_status,reference,notes").order("paid_at", { ascending: false }).limit(1000);
-    let refundsQuery = db.from("financial_refunds").select("id,payment_id,amount,method,refunded_at,reason,status").order("refunded_at", { ascending: false }).limit(1000);
+    let refundsQuery = db.from("financial_refunds").select("id,payment_id,amount,method,refunded_at,reason,status").order("refunded_at", { ascending: false }).limit(1000);\n    let excessQuery = db.from("financial_excess_balances").select("id,payment_id,contact_id,request_id,amount,remaining_amount,status,created_at").order("created_at", { ascending: false }).limit(1000);
     if (data.contactId) {
       paymentsQuery = paymentsQuery.eq("contact_id", data.contactId);
       const { data: contactPayments } = await db.from("financial_payments").select("id").eq("contact_id", data.contactId);
       const ids = (contactPayments ?? []).map((p: any) => p.id);
-      refundsQuery = ids.length ? refundsQuery.in("payment_id", ids) : refundsQuery.eq("payment_id", "00000000-0000-0000-0000-000000000000");
+      refundsQuery = ids.length ? refundsQuery.in("payment_id", ids) : refundsQuery.eq("payment_id", "00000000-0000-0000-0000-000000000000");\n      excessQuery = excessQuery.eq("contact_id", data.contactId);
     }
-    const [payments, refunds, sources, orders, adjustments, contacts] = await Promise.all([
+    const [payments, refunds, sources, orders, adjustments, contacts, excessBalances] = await Promise.all([
       paymentsQuery, refundsQuery,
       db.from("payment_sources").select("*").order("created_at", { ascending: true }),
       data.contactId
         ? db.from("crm_requests").select("id,contact_id,service_type,description,status,estimated_amount,final_amount,requested_at,service_date,event_type,service_location,service_notes").eq("contact_id", data.contactId).order("requested_at", { ascending: false })
         : db.from("crm_requests").select("id,contact_id,service_type,description,status,estimated_amount,final_amount,requested_at,service_date,event_type,service_location,service_notes").order("requested_at", { ascending: false }).limit(1000),
       db.from("financial_adjustments").select("*").order("created_at", { ascending: false }).limit(1000),
-      db.from("crm_contacts").select("id,full_name,email,phone").order("full_name", { ascending: true }).limit(1000),
+      db.from("crm_contacts").select("id,full_name,email,phone").order("full_name", { ascending: true }).limit(1000),\n      excessQuery,
     ]);
-    if (payments.error || refunds.error || sources.error || orders.error || adjustments.error || contacts.error) throw new Error("Nu am putut încărca registrul financiar.");
+    if (payments.error || refunds.error || sources.error || orders.error || adjustments.error || contacts.error || excessBalances.error) throw new Error("Nu am putut încărca registrul financiar.");
     const refundedByPayment = new Map<string, number>();
     for (const refund of refunds.data ?? []) if (refund.status === "completed") refundedByPayment.set(refund.payment_id, (refundedByPayment.get(refund.payment_id) ?? 0) + Number(refund.amount));
     const netPaidByRequest = new Map<string,number>();
@@ -78,8 +78,8 @@ export const paymentDashboard = createServerFn({ method: "GET" })
     return {
       contacts: contacts.data ?? [],
       payments: (payments.data ?? []).map((p: any) => ({ ...p, refundedAmount: refundedByPayment.get(p.id) ?? 0, refundableAmount: Math.max(0, Number(p.amount) - (refundedByPayment.get(p.id) ?? 0)) })),
-      refunds: refunds.data ?? [], sources: sources.data ?? [], orders: ordersWithFinancialStatus, adjustments: adjustments.data ?? [],
-      totals: { serviceValue, received, refunded, netReceived: received - refunded, outstanding, excess, unallocatedReceived },
+      refunds: refunds.data ?? [], sources: sources.data ?? [], orders: ordersWithFinancialStatus, adjustments: adjustments.data ?? [], excessBalances: excessBalances.data ?? [],
+      totals: { serviceValue, received, refunded, netReceived: received - refunded, outstanding, excess, pendingExcess: (excessBalances.data??[]).reduce((sum:number,row:any)=>sum+Number(row.remaining_amount),0), unallocatedReceived },
     };
   });
 
