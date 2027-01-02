@@ -138,16 +138,16 @@ export const crmUpdateRequest = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => z.object({
     requestId:z.string().uuid(),status:z.enum(["new","in_discussion","waiting","completed","not_converted","cancelled"]),
-    finalAmount:z.number().min(0).nullable().optional(),outcomeReason:z.string().max(1000).nullable().optional(),
+    finalAmount:z.number().min(0).nullable(),outcomeReason:z.string().max(1000).nullable().optional(),
+    amountChangeReason:z.string().trim().max(1000).optional(),
   }).parse(input))
   .handler(async ({data,context}) => {
-    const db=await getAdminDb(context as unknown as AuthContext);
-    const patch:any={status:data.status,outcome_reason:data.outcomeReason || null};
-    if(data.status==="completed") patch.completed_at=new Date().toISOString();
-    else patch.completed_at=null;
-    if(data.finalAmount !== undefined) patch.final_amount=data.finalAmount;
-    const {error}=await db.from("crm_requests").update(patch).eq("id",data.requestId);
-    if(error) throw new Error("Nu am putut actualiza solicitarea.");
+    const ctx=context as unknown as AuthContext,db=await getAdminDb(ctx);
+    const {error}=await db.rpc("update_crm_request_financial",{
+      p_request_id:data.requestId,p_status:data.status,p_final_amount:data.finalAmount,
+      p_outcome_reason:data.outcomeReason??"",p_amount_change_reason:data.amountChangeReason??"",p_actor:ctx.userId,
+    });
+    if(error) throw new Error(error.message);
     return {ok:true};
   });
 
