@@ -209,7 +209,7 @@ FOR EACH ROW EXECUTE FUNCTION public.payment_audit_mutations();
 
 CREATE OR REPLACE FUNCTION public.payment_certificate_display_number(p_id uuid)
 RETURNS text LANGUAGE sql STABLE SET search_path = public AS $$
-  SELECT certificate_prefix || '-' || lpad(certificate_number::text,4,'0')
+  SELECT certificate_prefix || '-' || lpad(certificate_number::text,GREATEST(4,length(certificate_number::text)),'0')
   FROM public.payment_certificates WHERE id = p_id;
 $$;
 
@@ -217,7 +217,7 @@ $$;
 CREATE OR REPLACE FUNCTION public.verify_payment_certificate(p_code text)
 RETURNS TABLE(certificate_number text, issued_at timestamptz, status text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
-  SELECT c.certificate_prefix || '-' || lpad(c.certificate_number::text,4,'0'),
+  SELECT c.certificate_prefix || '-' || lpad(c.certificate_number::text,GREATEST(4,length(c.certificate_number::text)),'0'),
          c.issued_at, c.status
   FROM public.payment_certificates c
   WHERE c.verification_code = p_code
