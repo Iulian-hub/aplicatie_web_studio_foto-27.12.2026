@@ -64,7 +64,7 @@ function buildCertificatePdf(certificate:CertificateRecord,items:{description:st
   y+=12;ctx.font="bold 32px Arial";ctx.fillText("TOTAL ÎNCASAT",left,y);ctx.textAlign="right";ctx.fillText(money(certificate.total_received),right,y);ctx.textAlign="left";y+=70;
   ctx.font="24px Arial";y=wrapCanvasText(ctx,"Prezenta adeverință confirmă încasarea sumei menționate mai sus, reprezentând contravaloarea serviciilor indicate în prezentul document.",left,y,width,36);y+=20;
   if(y>canvas.height-360)throw new Error("Documentul are prea multe servicii pentru o singură pagină. Redu numărul de poziții înainte de emitere.");
-  const qrSize=205;if(qrCanvas){ctx.drawImage(qrCanvas,right-qrSize,Math.min(y,canvas.height-qrSize-120),qrSize,qrSize);}
+  const qrSize=205;if(qrCanvas){ctx.drawImage(qrCanvas,right-qrSize,Math.min(y,canvas.height-qrSize-120),qrSize,qrSize);}else{ctx.strokeStyle="#888";ctx.strokeRect(right-qrSize,Math.min(y,canvas.height-qrSize-120),qrSize,qrSize);ctx.font="22px Arial";ctx.textAlign="center";ctx.fillText("QR la emitere",right-qrSize/2,Math.min(y,canvas.height-qrSize-120)+qrSize/2);ctx.textAlign="left";}
   ctx.font="19px Arial";wrapCanvasText(ctx,"Verificare online: "+verificationUrl,left,y,width-qrSize-30,28);
   if(certificate.include_client_signature_line){ctx.font="22px Arial";ctx.fillText("Semnătura clientului: __________________________",left,canvas.height-145);}
   ctx.font="18px Arial";ctx.fillStyle="#555";ctx.textAlign="center";ctx.fillText("Document verificabil prin codul QR. Păstrați exemplarul original.",620,canvas.height-75);
@@ -80,11 +80,12 @@ export function PaymentCertificatesPanel() {
   const [issuer,setIssuer]=useState({name:"",address:"",representative:"",phone:"",email:"",taxIdentifier:""});
   const [contactId,setContactId]=useState("");const [paymentIds,setPaymentIds]=useState<string[]>([]);const [serviceContext,setServiceContext]=useState({serviceDate:"",eventType:"",location:"",notes:""});
   const [items,setItems]=useState([{description:"",amount:""}]);const [clientSignatureLine,setClientSignatureLine]=useState(false);const [previewOpen,setPreviewOpen]=useState(false);const [replacesId,setReplacesId]=useState("");const [cancelCertificateId,setCancelCertificateId]=useState("");const [cancelReason,setCancelReason]=useState("");
-  const [issued,setIssued]=useState<CertificateRecord|null>(null);
+  const [issued,setIssued]=useState<CertificateRecord|null>(null);const [previewPdfUrl,setPreviewPdfUrl]=useState("");
   const [qrValue,setQrValue]=useState("https://tehnobootstudio.com");
   const [downloadUrl,setDownloadUrl]=useState("");
   const qrRef=useRef<HTMLCanvasElement>(null);
   useEffect(()=>{const snapshot=data?.issuerSettings?.issuer_snapshot;if(snapshot){setIssuer({name:snapshot.name??"",address:snapshot.address??"",representative:snapshot.representative??"",phone:snapshot.phone??"",email:snapshot.email??"",taxIdentifier:snapshot.tax_identifier??""});}},[data?.issuerSettings]);
+  useEffect(()=>()=>{if(previewPdfUrl)URL.revokeObjectURL(previewPdfUrl);},[previewPdfUrl]);
   const refresh=()=>Promise.all([qc.invalidateQueries({queryKey:["admin","payment-certificates"]}),qc.invalidateQueries({queryKey:["admin","payments"]})]);
   const saveSettings=useMutation({mutationFn:()=>save({data:issuer}),onSuccess:async()=>{await refresh();toast.success("Datele emitentului au fost salvate.");},onError:(e:Error)=>toast.error(e.message)});
   const issueCertificate=useMutation({mutationFn:async()=>{
@@ -122,6 +123,15 @@ export function PaymentCertificatesPanel() {
   const alreadyUsed=new Set(data.activePaymentIds??[]);
   const availablePayments=data.payments.filter((p:any)=>p.contact_id===contactId&&!alreadyUsed.has(p.id));
   const selectedTotal=data.payments.filter((p:any)=>paymentIds.includes(p.id)).reduce((sum:number,p:any)=>sum+Number(p.amount),0);
+  const makePreview=()=>{
+    const selectedPayments=data.payments.filter((p:any)=>paymentIds.includes(p.id));
+    const grouped=selectedPayments.reduce((acc:Record<string,number>,p:any)=>{acc[p.method]=(acc[p.method]??0)+Number(p.amount);return acc;},{});
+    const draft:CertificateRecord={id:"preview",number:"TH-0000",verification_code:"0".repeat(64),issued_at:new Date().toISOString(),total_received:selectedPayments.reduce((s:number,p:any)=>s+Number(p.amount),0),issuer_snapshot:data.issuerSettings?.issuer_snapshot??{},customer_snapshot:data.contacts.find((c:any)=>c.id===contactId)??{},service_snapshot:{service_date:serviceContext.serviceDate,event_type:serviceContext.eventType,location:serviceContext.location,notes:serviceContext.notes},payment_methods_snapshot:Object.entries(grouped).map(([method,amount])=>({method,amount:Number(amount)})),include_client_signature_line:clientSignatureLine};
+    const base64=buildCertificatePdf(draft,items.map(x=>({description:x.description,amount:Number(x.amount)})),window.location.origin+"/verify-certificate/COD-GENERAT-LA-EMITERE",null);
+    const bytes=Uint8Array.from(atob(base64),char=>char.charCodeAt(0));
+    setPreviewPdfUrl(URL.createObjectURL(new Blob([bytes],{type:"application/pdf"})));
+    setPreviewOpen(true);
+  };
   return <div className="mt-8 space-y-6">
     <section className="rounded-2xl border border-border bg-card p-5">
       <h2 className="font-serif text-2xl">Datele emitentului</h2>
@@ -154,7 +164,7 @@ export function PaymentCertificatesPanel() {
           {items.map((item,index)=><div key={index} className="grid gap-2 sm:grid-cols-[1fr_180px_auto]"><Input placeholder="Denumirea serviciului" value={item.description} onChange={e=>setItems(items.map((x,i)=>i===index?{...x,description:e.target.value}:x))}/><Input type="number" min="0" step="0.01" placeholder="Valoare (RON)" value={item.amount} onChange={e=>setItems(items.map((x,i)=>i===index?{...x,amount:e.target.value}:x))}/>{items.length>1?<Button type="button" variant="ghost" onClick={()=>setItems(items.filter((_,i)=>i!==index))}>Elimină</Button>:null}</div>)}
         </div>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={clientSignatureLine} onChange={e=>setClientSignatureLine(e.target.checked)}/>Include linie pentru semnătura clientului</label>
-        <div><Button type="button" disabled={!data.issuerSettings||!contactId||paymentIds.length===0||items.some(x=>!x.description.trim()||x.amount===""||!Number.isFinite(Number(x.amount))||Number(x.amount)<0)} onClick={()=>setPreviewOpen(true)}>Previzualizează adeverința</Button></div>
+        <div><Button type="button" disabled={!data.issuerSettings||!contactId||paymentIds.length===0||items.some(x=>!x.description.trim()||x.amount===""||!Number.isFinite(Number(x.amount))||Number(x.amount)<0)} onClick={()=>{try{makePreview();}catch(e){toast.error(e instanceof Error?e.message:"Previzualizarea nu a putut fi generată.");}}}>Previzualizează adeverința</Button></div>
         {previewOpen?<div className="space-y-4 rounded-xl border border-primary/30 bg-muted/20 p-4">
           <h3 className="font-serif text-xl">Previzualizare înainte de emitere</h3>
           <div className="grid gap-3 text-sm sm:grid-cols-2"><div><p className="text-xs text-muted-foreground">Emitent</p><p className="font-medium">{data.issuerSettings?.issuer_snapshot?.name}</p><p>{data.issuerSettings?.issuer_snapshot?.address}</p></div><div><p className="text-xs text-muted-foreground">Client</p><p className="font-medium">{selectedContact?.full_name}</p><p>{selectedContact?.phone||"—"} · {selectedContact?.email||"—"}</p></div></div>
@@ -162,7 +172,7 @@ export function PaymentCertificatesPanel() {
           <div><p className="mb-2 text-xs text-muted-foreground">Încasări selectate</p>{data.payments.filter((p:any)=>paymentIds.includes(p.id)).map((p:any)=><div key={p.id} className="flex justify-between gap-3 py-1 text-sm"><span>{methodLabels[p.method]} · {new Date(p.paid_at).toLocaleDateString("ro-RO")}</span><strong>{money(Number(p.amount))}</strong></div>)}</div>
           <div className="flex items-center justify-between border-t border-border pt-3"><span className="font-semibold">Total încasat</span><strong className="text-lg">{money(selectedTotal)}</strong></div>
           <p className="text-xs text-muted-foreground">Numărul TH și codul QR vor fi alocate după confirmare. După emitere, documentul original nu va putea fi modificat; corectarea se va face prin anulare și reemitere.</p>
-          <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" onClick={()=>setPreviewOpen(false)}>Înapoi la editare</Button><Button type="button" disabled={issueCertificate.isPending} onClick={()=>issueCertificate.mutate()}>{issueCertificate.isPending?"Se emite și se arhivează…":"Confirmă și emite adeverința"}</Button></div>
+          <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" onClick={()=>setPreviewOpen(false)}>Înapoi la editare</Button><Button type="button" variant="outline" onClick={()=>{try{makePreview();}catch(e){toast.error(e instanceof Error?e.message:"Previzualizarea nu a putut fi actualizată.");}}}>Actualizează previzualizarea</Button><Button type="button" disabled={issueCertificate.isPending} onClick={()=>issueCertificate.mutate()}>{issueCertificate.isPending?"Se emite și se arhivează…":"Confirmă și emite adeverința"}</Button></div>
         </div>:null}
         {issued?<p className="text-sm text-emerald-700">Adeverința {issued.number} a fost emisă și arhivată cu succes.</p>:null}
         {downloadUrl?<a className="text-sm underline" href={downloadUrl} target="_blank" rel="noreferrer">Deschide PDF-ul original</a>:null}
