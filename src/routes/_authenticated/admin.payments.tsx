@@ -26,7 +26,8 @@ function PaymentLedger() {
   const [payment,setPayment]=useState({contactId:"",requestId:"",sourceId:"",method:"cash",amount:"",paidAt:new Date().toISOString().slice(0,16),reference:"",notes:""});
   const [source,setSource]=useState({label:"",method:"bank_transfer",sourceType:"bank_account"});
   const [refund,setRefund]=useState({paymentId:"",amount:"",method:"cash",reason:""});
-  const [refundCancel,setRefundCancel]=useState({id:"",reason:""});\n  const [correction,setCorrection]=useState({id:"",amount:"",method:"cash",paidAt:"",reference:"",notes:"",reason:""});
+  const [refundCancel,setRefundCancel]=useState({id:"",reason:""});
+  const [correction,setCorrection]=useState({id:"",amount:"",method:"cash",paidAt:"",reference:"",notes:"",reason:""});
   const refresh=()=>qc.invalidateQueries({queryKey:["admin","payments"]});
   const createPayment=useMutation({mutationFn:()=>addPayment({data:{contactId:payment.contactId,requestId:payment.requestId||null,sourceId:payment.sourceId||null,method:payment.method as "cash"|"bank_transfer"|"card"|"revolut"|"other",amount:Number(payment.amount),paidAt:new Date(payment.paidAt).toISOString(),reference:payment.reference,notes:payment.notes}}),onSuccess:async(result:any)=>{setPayment({...payment,amount:"",reference:"",notes:""});await refresh();toast.success(result.excessAmount>0?"Încasare înregistrată. Excedent înregistrat separat: "+money(result.excessAmount):"Încasare înregistrată.");},onError:(e:Error)=>toast.error(e.message)});
   const createSource=useMutation({mutationFn:()=>addSource({data:{label:source.label,method:source.method as "cash"|"bank_transfer"|"card"|"revolut"|"other",sourceType:source.sourceType as "cashbox"|"bank_account"|"pos"|"wallet"|"other"}}),onSuccess:async()=>{setSource({...source,label:""});await refresh();toast.success("Sursa de încasare a fost adăugată.");},onError:(e:Error)=>toast.error(e.message)});
