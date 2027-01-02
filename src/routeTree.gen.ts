@@ -19,6 +19,7 @@ import { Route as PortfolioRouteImport } from './routes/portfolio'
 import { Route as PartnerLoginRouteImport } from './routes/partner.login'
 import { Route as PortfolioCategorySlugRouteImport } from './routes/portfolio_.$categorySlug'
 import { Route as QTokenRouteImport } from './routes/q.$token'
+import { Route as VerifyCertificateCodeRouteImport } from './routes/verify-certificate.$code'
 import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authenticated/admin.index'
 import { Route as AuthenticatedAdminCommissionsRouteImport } from './routes/_authenticated/admin.commissions'
 import { Route as AuthenticatedAdminInquiriesRouteImport } from './routes/_authenticated/admin.inquiries'
@@ -88,6 +89,11 @@ const PortfolioCategorySlugRoute = PortfolioCategorySlugRouteImport.update({
 const QTokenRoute = QTokenRouteImport.update({
   id: '/q/$token',
   path: '/q/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const VerifyCertificateCodeRoute = VerifyCertificateCodeRouteImport.update({
+  id: '/verify-certificate/$code',
+  path: '/verify-certificate/$code',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthenticatedAdminIndexRoute = AuthenticatedAdminIndexRouteImport.update({
@@ -221,6 +227,9 @@ export interface FileRoutesByFullPath {
   '/partner/login': typeof PartnerLoginRoute
   '/portfolio/$categorySlug': typeof PortfolioCategorySlugRoute
   '/q/$token': typeof QTokenRoute
+  '/verify-certificate/$code': typeof VerifyCertificateCodeRoute
+  '/verify-certificate/$code': typeof VerifyCertificateCodeRoute
+  '/verify-certificate/$code': typeof VerifyCertificateCodeRoute
   '/admin/commissions': typeof AuthenticatedAdminCommissionsRoute
   '/admin/inquiries': typeof AuthenticatedAdminInquiriesRoute
   '/admin/partners': typeof AuthenticatedAdminPartnersRoute
@@ -321,6 +330,9 @@ export interface FileRouteTypes {
     | '/partner/login'
     | '/portfolio/$categorySlug'
     | '/q/$token'
+    | '/verify-certificate/$code'
+    | '/verify-certificate/$code'
+    | '/verify-certificate/$code'
     | '/admin/commissions'
     | '/admin/inquiries'
     | '/admin/partners'
@@ -420,6 +432,7 @@ export interface RootRouteChildren {
   PartnerLoginRoute: typeof PartnerLoginRoute
   PortfolioCategorySlugRoute: typeof PortfolioCategorySlugRoute
   QTokenRoute: typeof QTokenRoute
+  VerifyCertificateCodeRoute: typeof VerifyCertificateCodeRoute
   GTokenIndexRoute: typeof GTokenIndexRoute
   GTokenEventSlugAlbumSlugRoute: typeof GTokenEventSlugAlbumSlugRoute
   GTokenEventSlugIndexRoute: typeof GTokenEventSlugIndexRoute
@@ -495,6 +508,13 @@ declare module '@tanstack/react-router' {
       path: '/q/$token'
       fullPath: '/q/$token'
       preLoaderRoute: typeof QTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/verify-certificate/$code': {
+      id: '/verify-certificate/$code'
+      path: '/verify-certificate/$code'
+      fullPath: '/verify-certificate/$code'
+      preLoaderRoute: typeof VerifyCertificateCodeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_authenticated/admin/': {
@@ -704,6 +724,7 @@ const rootRouteChildren: RootRouteChildren = {
   PartnerLoginRoute: PartnerLoginRoute,
   PortfolioCategorySlugRoute: PortfolioCategorySlugRoute,
   QTokenRoute: QTokenRoute,
+  VerifyCertificateCodeRoute: VerifyCertificateCodeRoute,
   GTokenIndexRoute: GTokenIndexRoute,
   GTokenEventSlugAlbumSlugRoute: GTokenEventSlugAlbumSlugRoute,
   GTokenEventSlugIndexRoute: GTokenEventSlugIndexRoute,
